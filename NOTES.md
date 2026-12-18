@@ -68,8 +68,8 @@ Everything is in `index.html`, with a comment heading above each part of the scr
 | --- | --- |
 | text tab | `parseText`, `scanLine` |
 | Guitar Pro | `fromScore`, `loadAlpha` |
-| recordings | `readWav` (any channel count to one), `stretch`, `slowed` and `recLoop` (the loop at the practice tempo), `recSlice` (one step), `keepRec` / `loadRec` / `dropRec` (browser storage), `scanDir` / `openLib` / `libSound` / `showLib` (the connected folder), `showReal` / `addRec` (the tick and the button on the page) |
-| JAMS | `fromJams` (strings, strums, lengths, ringing notes), `jamsNote` (cuts a note where its pitch settles on another fret), `jamsName` |
+| recordings | `readWav` (any channel count to one), `stretch`, `slowed` and `recLoop` (the loop at the practice tempo), `recSlice` (one step), `keepRec` / `loadRec` / `dropRec` (browser storage), `scanDir` / `openLib` / `libSound` / `showLib` (the connected folder), `listPieces` / `pickPiece` (the list of pieces under their real names, with its search and filters), `showReal` / `addRec` (the tick and the button on the page) |
+| JAMS | `fromJams` (strings, strums, lengths, ringing notes), `jamsNote` (cuts a note where its pitch settles on another fret), `jamsParts` and `jamsName` (the file name read as style, tune, tempo, key, solo or chords, player; `JAMS_TUNE`: the 1, 2, 3 after the style are a 12-bar blues, Autumn Leaves and Pachelbel's Canon, checked on the chords written in the files) |
 | PDF | `pdfShapes` (what is drawn), `pdfGlyphs` (names each symbol by its shape, from `GLYPHS`), `pdfRows` (staff and tab), `readRow` (rhythm from the staff, frets from the tab), `fromPdf` |
 | fingers | `setFingers` picks the fingering with the least hand movement |
 | state | `S`, saved in localStorage under `solo-stepper-v1`; `upgrade` converts older saves |

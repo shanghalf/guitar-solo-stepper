@@ -74,6 +74,12 @@ label{display:inline-flex;align-items:center;gap:8px}
 dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:20px;width:min(720px,calc(100vw - 24px));max-height:calc(100vh - 24px)}
 dialog::backdrop{background:rgb(10 18 25 / .6)}
 dialog form{display:grid;gap:14px} #name{flex:1;min-width:0}
+#pieces{margin-top:10px} #pq{flex:1;min-width:120px}
+#plist{max-height:236px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#plist h3{position:sticky;top:0;margin:0;padding:5px 12px;background:var(--bg);border-bottom:1px solid var(--line);font:600 16px/1.3 var(--display);color:var(--soft)}
+#plist button{display:flex;gap:12px;justify-content:space-between;align-items:baseline;width:100%;min-height:34px;border:0;border-radius:0;background:none;padding:6px 12px;text-align:left}
+#plist button:hover,#plist button:focus-visible{background:var(--sel)} #plist button.on{background:var(--sel);font-weight:600}
+#plist i{font-style:normal;font-size:13px;color:var(--soft);white-space:nowrap} #pcount{margin:6px 0 0}
 #report{min-height:1.5em;margin:0} #report.bad,#recNote.bad{color:var(--bad)} #recNote{margin:6px 0 0}
 .go{background:var(--now);border-color:var(--now);color:var(--now-ink);font-weight:600}
 .go:disabled{opacity:.45;cursor:default}
@@ -156,8 +162,13 @@ footer{padding:20px 0 32px}
       <input id="file" type="file" accept=".gp,.gpx,.gp3,.gp4,.gp5,.gp7,.gp8,.pdf,.jams,.txt,.tab" style="display:block;margin-top:6px;width:100%;padding:8px">
     </div>
     <div>
-      <div class="row"><button type="button" id="folder">Connect the folder of recordings</button><select id="piece" aria-label="Piece" hidden></select></div>
+      <div class="row"><button type="button" id="folder">Connect the folder of recordings</button></div>
       <p class="small soft" id="folderNote" style="margin:6px 0 0"></p><input id="dir" type="file" webkitdirectory hidden>
+      <div id="pieces" hidden>
+        <div class="row"><input id="pq" type="search" placeholder="Search: jazz, autumn, solo, 110…" aria-label="Search the pieces" autocomplete="off"><select id="pstyle" aria-label="Style"></select><select id="pkind" aria-label="Solos or chords"><option value="">solos and chords</option><option value="solo">solos</option><option value="comp">chords</option></select></div>
+        <div id="plist" role="listbox" aria-label="Pieces"></div>
+        <p class="small soft" id="pcount"></p>
+      </div>
     </div>
     <div id="wavBox" hidden>
       <label for="wav1" id="wavL"></label>
@@ -449,9 +460,12 @@ async function readPdf(bytes){
 }
 
 /* ---------- JAMS: recordings annotated string by string (GuitarSet): a list of notes and a pitch curve for each string ---------- */
-const JAMS_STYLE={BN:'Bossa nova',SS:'Singer-songwriter'};
-function jamsName(file){ const m=/^(\d+)_([A-Za-z]+)(\d+)-\d+-([A-G][#b]?)_(solo|comp)/.exec(file);
-  return m?`${JAMS_STYLE[m[2]]||m[2]} ${m[3]} in ${m[4]}, ${m[5]==='solo'?'solo':'chords'}, player ${m[1]}`:file.replace(/\.[^.]+$/,''); }
+/* GuitarSet names its files player_StyleTune-tempo-key_solo or _comp. Every style plays the same three tunes. */
+const JAMS_STYLE={BN:'Bossa nova',SS:'Singer-songwriter'}, JAMS_TUNE={1:'12-bar blues',2:'Autumn Leaves',3:"Pachelbel's Canon"};
+function jamsParts(file){ const m=/^(\d+)_([A-Za-z]+)(\d+)-(\d+)-([A-G][#b]?)_(solo|comp)/.exec(file);
+  return m&&{player:m[1],style:JAMS_STYLE[m[2]]||m[2],n:+m[3],tune:JAMS_TUNE[+m[3]]||'tune '+m[3],bpm:+m[4],key:m[5],kind:m[6]}; }
+const jamsLine=p=>`in ${p.key}, ${p.bpm} bpm, ${p.kind==='solo'?'solo':'chords'}, player ${p.player}`;
+function jamsName(file){ const p=jamsParts(file); return p?`${p.style}, ${p.tune} ${jamsLine(p)}`:file.replace(/\.[^.]+$/,''); }
 /* one string's note, cut where its pitch settles on another fret without a new pick: hammer-on, pull-off, slide or bend */
 function jamsNote(n,curve,stat){
   const end=n.time+n.duration, a=n.time+.012, b=end-Math.max(.04,n.duration*.12), raw=curve.filter(p=>p[0]>=a&&p[0]<=b), plain=[{t:n.time,end,f:Math.round(n.value)}];
@@ -863,13 +877,26 @@ async function openLib(ask){ if(lib) return lib;
     return lib=await scanDir(libH); }catch(e){ return null } }
 async function libSound(piece){ if(!lib||!piece) return null; for(const s of SOUNDS){ const g=lib.get(piece+s); if(g) try{ return readWav(await (await g()).arrayBuffer()) }catch(e){} } return null; }
 const pieceOf=file=>file.replace(/\.[^.]+$/,'');
-function showLib(){ const names=lib?[...lib.keys()]:[], J=names.filter(n=>/\.jams$/i.test(n)), W=names.length-J.length, part=n=>/^(\d+)_([A-Za-z]+)(\d+)-(\d+)-/.exec(n)||[0,0,n,0,0];
+/* the pieces of the folder under their real names, to search and filter; the name of the file stays next to each, in small */
+let pieces=[], picked='';
+function showLib(){ const names=lib?[...lib.keys()]:[], J=names.filter(n=>/\.jams$/i.test(n)), W=names.length-J.length;
   $('folder').textContent=lib?'Change the folder':libH?'Open the folder of recordings again':'Connect the folder of recordings';
-  $('folderNote').textContent=lib?(J.length?`Connected: ${J.length} piece${J.length===1?"":"s"}, ${W} sound file${W===1?"":"s"}.`:W?`Connected: ${W} sound files. Choose a .jams file above and its sound is found by itself.`:'No .jams or .wav files in that folder.')
-    :'For .jams files with their sound: choose the folder that holds "annotations" and the audio folders, once. Then pick a piece from a list and the real guitar comes with it.';
-  $('piece').hidden=!J.length; J.sort((a,b)=>{ const x=part(a),y=part(b); return String(x[2]).localeCompare(y[2])||x[3]-y[3]||x[4]-y[4]||a.localeCompare(b) });
-  let h='<option value="">Choose a piece</option>',g=''; for(const n of J){ const s=part(n)[2], G=JAMS_STYLE[s]||s||'Other'; if(G!==g){ h+=(g?'</optgroup>':'')+`<optgroup label="${esc(G)}">`; g=G }
-    h+=`<option value="${esc(n)}">${esc(jamsName(n))}${part(n)[4]?', '+part(n)[4]+' bpm':''}</option>`; } $('piece').innerHTML=h+(g?'</optgroup>':''); }
+  $('folderNote').textContent=lib?(J.length?`Connected: ${J.length} piece${J.length===1?"":"s"}, ${W} sound file${W===1?"":"s"}. Pick one below by its name.`:W?`Connected: ${W} sound files. Choose a .jams file above and its sound is found by itself.`:'No .jams or .wav files in that folder.')
+    :'For .jams files with their sound: choose the folder that holds "annotations" and the audio folders, once. Then pick a piece by its name (style, tune, key, tempo) from a list, and the real guitar comes with it.';
+  pieces=J.map(n=>{ const p=jamsParts(n), code=pieceOf(n), name=jamsName(n); return {file:n,p,name,code,group:p?p.style+': '+p.tune:'Other',sound:SOUNDS.some(x=>lib.has(code+x)),find:(name+' '+code+' '+(p&&p.kind==='comp'?'comp accompaniment':'')).toLowerCase()} })
+    .sort((a,b)=>{ const x=a.p,y=b.p; return !x-!y||(x&&y?x.style.localeCompare(y.style)||x.n-y.n||x.bpm-y.bpm||y.kind.localeCompare(x.kind)||x.player.localeCompare(y.player):0)||a.file.localeCompare(b.file) });
+  const styles=[...new Set(pieces.map(x=>x.p?x.p.style:'Other'))], was=$('pstyle').value;
+  $('pstyle').innerHTML='<option value="">every style</option>'+styles.map(v=>`<option>${esc(v)}</option>`).join(''); if(styles.includes(was)) $('pstyle').value=was;
+  $('pieces').hidden=!J.length; listPieces(); }
+function listPieces(){ const q=$('pq').value.toLowerCase().split(/[\s,]+/).filter(Boolean), st=$('pstyle').value, kd=$('pkind').value;
+  const L=pieces.filter(x=>(!st||(x.p?x.p.style:'Other')===st)&&(!kd||x.p&&x.p.kind===kd)&&q.every(w=>x.find.includes(w)));
+  let h='',g=''; for(const x of L){ if(x.group!==g){ h+=`<h3>${esc(x.group)}</h3>`; g=x.group }
+    h+=`<button type="button" role="option" data-f="${esc(x.file)}"${x.file===picked?' class="on" aria-selected="true"':''}><span>${esc(x.p?jamsLine(x.p):x.name)}${x.sound?'':' (no sound file)'}</span><i>${esc(x.code)}</i></button>`; }
+  $('plist').innerHTML=h||'<p class="small soft" style="margin:10px 12px">No piece matches. Try fewer words.</p>'; $('plist').scrollTop=0;
+  $('pcount').textContent=L.length===pieces.length?`${L.length} piece${L.length===1?'':'s'}`:`${L.length} of ${pieces.length} pieces`; }
+async function pickPiece(b){ const g=lib&&lib.get(b.dataset.f); if(!g) return; picked=b.dataset.f;
+  $('plist').querySelectorAll('.on').forEach(x=>{x.classList.remove('on');x.removeAttribute('aria-selected')}); b.classList.add('on'); b.setAttribute('aria-selected','true');
+  try{ readFile(await g()) }catch(err){ say('That file could not be opened. Connect the folder again.',true) } }
 async function pickFolder(){
   if(!lib&&libH&&await openLib(true)){ showLib(); return }
   if(window.showDirectoryPicker) try{ const h=await showDirectoryPicker({id:'recordings',mode:'read'}); say('Looking into the folder…'); lib=await scanDir(h); libH=h; dbDo('kv','readwrite',s=>s.put(h,'folder')); say(''); showLib(); foundSound(); return }
@@ -1151,7 +1178,9 @@ $('wav2').onchange=async e=>{ const f=e.target.files[0],o=solo(); e.target.value
 $('wav1').onchange=async e=>{ const f=e.target.files[0]; if(!f||!src||!src.rec) return; try{ await foundSound(await readWavFile(f,src.rec)) }catch(err){ say(wavWhy(err,src.rec),true) } };
 $('folder').onclick=pickFolder;
 $('dir').onchange=e=>{ const m=new Map(); for(const f of e.target.files) if(/\.(jams|wav)$/i.test(f.name)&&!m.has(f.name)) m.set(f.name,()=>Promise.resolve(f)); lib=m; libH=null; showLib(); foundSound() };
-$('piece').onchange=async e=>{ const g=lib&&lib.get(e.target.value); if(!g) return; try{ readFile(await g()) }catch(err){ say('That file could not be opened. Connect the folder again.',true) } };
+$('plist').onclick=e=>{ const b=e.target.closest('button[data-f]'); if(b) pickPiece(b) };
+$('pq').oninput=$('pstyle').onchange=$('pkind').onchange=listPieces;
+$('pq').onkeydown=e=>{ if(e.key!=='Enter') return; e.preventDefault(); const b=$('plist').querySelector('button[data-f]'); if(b) pickPiece(b) };      /* Enter takes the first piece listed, and never loads the box as it is */
 $('tone').onchange=e=>{S.tone=e.target.value;loadTone();save()};
 $('vol').oninput=e=>{S.vol=+e.target.value;if(rig)rig.vol.gain.setTargetAtTime(S.vol,rig.ac.currentTime,.02);save()};
 $('beat').onchange=e=>{S.beat=e.target.value;if(S.beat!=='off')loadKit();save()};
