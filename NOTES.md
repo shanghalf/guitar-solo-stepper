@@ -19,6 +19,7 @@ Working, and checked in a browser:
 - PDF import, with the Hotel California solo from GuitarMusicTheory.com (5 pages, 41 bars): every bar adds up to 4 beats, and all 413 numbered notes and chords have the pitch written on the staff above them
 - Guitar Pro rhythm, including triplets, and the original tempo
 - fixing notes, flipping the neck, phone width
+- drums (2026-12-18): the three recorded hits load, and every hit of the four beats lands where the bar says, measured on a test solo with rests at the start of bars, triplets, and loops that start in the middle of a bar. Stop silences them
 
 Not checked yet:
 
@@ -30,6 +31,8 @@ Not checked yet:
 - the real folder window of **Connect the folder of recordings**, and the folder being remembered at the next visit (tested with a stand-in folder; from a double-clicked page only that the browser offers the window and keeps the sound)
 - how the new sound feels: the first one (a string made from noise) was called ugly and disturbing, so on 2026-12-17 it was replaced with recorded notes. Pitch, timing and brightness were measured; nobody has reported back after listening
 - touch dragging on a real phone
+- the drums by ear: nobody has listened to the kit, the four beats or their level against the guitar yet. Only the timing was measured
+- the drums on a real tab: the place of the loop in its bar was checked on a made-up solo and the warm-up, not on the Hotel California PDF, a Guitar Pro file or a `.jams` piece
 - the zoomed strip with a real hand: it was tried with mouse drags in a test browser only (2026-12-18)
 
 ## Next steps
@@ -46,6 +49,7 @@ Not checked yet:
 - `.jams` files (GuitarSet: 360 short recordings, solos and chords, kept in `annotations/`) say which string and pitch was played and when, not how. The timing is the player's own, in beats of the file's tempo, never snapped to a grid. A pitch that settles on another fret inside one note is read as a hammer-on or pull-off when it is quick, as a bend or a slide when it is slow: a guess. Notes less than 45 ms apart are one strum. Checked on all 360 files: 62,474 of 62,476 notes land on their string at their time.
 - The real recordings (2026-12-18): the GuitarSet audio folders (`audio_hex-pickup_debleeded` = `<piece>_hex_cln.wav`, `audio_hex-pickup_original` = `<piece>_hex.wav`, 360 files each, six channels, one per string; in git since 2026-12-18, pushed in parts of under 2 GB) carry the sound of each `.jams` piece under the same name. The cleaned one is taken first. The six strings are added into one channel and kept in the browser's own storage (IndexedDB `solo-stepper`, about 2.6 MB per 30 s), so a loaded piece keeps its sound without the folder. A page opened by double-click cannot read a folder by itself: the user connects it once (`showDirectoryPicker`, the handle kept in IndexedDB; a plain folder chooser where the browser has none), or picks the `.wav` by hand.
 - Playing a recording slower: the loop is stretched as one piece of sound (`stretch`: overlapping windows, each laid where it best matches the one before), started on the same clock as the click. The 55 ms around each note start are copied as they are, so picks stay sharp and land on their note; the ringing between is stretched. Measured on three pieces at half speed: every pick within a few ms of where the original has it, pitch unchanged. With **Timing: even** each note is played at its own speed in its beat. Each step keeps `t`, its time in the recording; a solo loaded from `.jams` before 2026-12-18 has none and must be loaded again to get its sound.
+- Drums count four beats in a bar, whatever the tab says. The beat starts again with each repeat of the loop, at the place in the bar where the loop starts (`barBeat`). That place comes from the time of the note in a `.jams` piece; elsewhere it is worked out from the bars around the loop, which is right when they hold four beats and several start on beat 1. A text tab has no rhythm, so there it is counted from the first note of the bar. `.jams` pieces are taken to start on beat 1 at time 0.
 - Guitar Pro import reads the first voice only, uses one tempo for the whole song, and does not play out repeats.
 - Muted (x) notes are left out.
 - Suggested fingers are calculated, not taken from the file.
@@ -64,6 +68,7 @@ Everything is in `index.html`, with a comment heading above each part of the scr
 | fingers | `setFingers` picks the fingering with the least hand movement |
 | state | `S`, saved in localStorage under `solo-stepper-v1`; `upgrade` converts older saves |
 | sound | `TONES` (warm lead, clean electric, nylon), `loadTone` fetches the recorded notes, `amp` is the drive, speaker and room, `sing` plays a note with its bend, slide or vibrato. Hammer-ons, pull-offs and slides carry on from the ringing note instead of picking again. `pluck` is the made-up string used without internet |
+| drums | `KIT` (the three files and their level), `BEATS` (each beat as figures: how hard every part of the bar is hit), `loadKit`, `madeDrum` (the kit made here, without internet), `barBeat` (where the loop starts in its bar), `beat` (the hits of one step), `hit`, `drumsOff` |
 | the loop | `tick` queues notes about 0.12 s ahead on the audio clock |
 | drawing | `drawNeck`, `drawOver` (the strip of notes, the whole-solo bar above it and the zoom line), `drawTab`, `mark` (what changes on every note) |
 | the strip's view | `viewOf` (pixels per note and first note shown, kept per solo in memory, not saved), `zoomBy`, `zoomLoop`, `panTo`, `follow` (brings the loop or the playing note back in view unless the user scrolled away: `roam`) |

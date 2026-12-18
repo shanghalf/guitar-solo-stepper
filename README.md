@@ -6,9 +6,11 @@ A page for learning guitar solos. Pick a group of notes and it loops them in tim
 
 Open `index.html` in a browser. There is nothing to install or build.
 
-It needs internet for four things: the fonts, the guitar sound, the Guitar Pro reader (alphaTab 1.3.1) and the PDF reader (pdf.js 4.10.38). The sound loads when the page opens, and each reader the first time you open such a file, all from jsDelivr. Text tabs work offline, with a simpler made-up string sound.
+It needs internet for five things: the fonts, the guitar sound, the drum sound, the Guitar Pro reader (alphaTab 1.3.1) and the PDF reader (pdf.js 4.10.38). The guitar sound loads when the page opens, the drums when you first choose a beat, and each reader the first time you open such a file, all from jsDelivr. Text tabs work offline, with a simpler made-up string sound and made-up drums.
 
 The guitar notes are recordings from [tonejs-instruments](https://github.com/Makefully-Studios/tonejs-instruments) (MIT licence on the packages).
+
+The drums are three hits of the acoustic kit that comes with [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi/tree/v4.5.1/etc/samples) (`drum_heavy_kick`, `drum_snare_hard`, `drum_cymbal_closed`), which its authors placed in the public domain (CC0). The originals are on freesound.org, by Zajo and menegass.
 
 If the browser blocks something when you open the file directly, serve the folder and go to http://localhost:8811:
 
@@ -24,6 +26,7 @@ After editing the page, do a hard refresh (`Ctrl+F5`), because the browser tends
 2. **Choose the notes**: drag across the strip of notes to pick them, drag the ends of the blue range to change it, drag across the tab, or use `−` / `+` and Previous / Next group.
    In a long solo the strip shows only a part: zoom with the Zoom buttons, the mouse wheel or the `+` and `-` keys, and scroll by dragging the thin bar above it (the whole solo) or with Shift and the wheel. Holding a drag at the edge of the strip scrolls it.
 3. **Play loop**, and set the tempo. Range and tempo can change while it plays.
+4. **Drums** adds a beat under the loop: rock, slow rock with a busy hi-hat, half-time or shuffle, with its own volume. The beat follows the bars of the tab, so the kick stays on beat 1 wherever the loop starts, and it keeps going through the pause before the repeat. It counts four beats in a bar.
 
 | Key | Does |
 | --- | --- |
