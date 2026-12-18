@@ -6,11 +6,13 @@ A page for learning guitar solos. Pick a group of notes and it loops them in tim
 
 Open `index.html` in a browser. There is nothing to install or build.
 
-It needs internet for six things: the fonts, the guitar sound, the drum sound, the bass sound, the Guitar Pro reader (alphaTab 1.3.1) and the PDF reader (pdf.js 4.10.38). The guitar sound loads when the page opens, the drums when you first choose a beat, the bass when you first choose a bass line, and each reader the first time you open such a file, all from jsDelivr. Text tabs work offline, with a simpler made-up string sound, made-up drums and a made-up bass.
+It needs internet for six things: the fonts, the guitar sound, the drum sound, the bass sound, the Guitar Pro reader (alphaTab 1.3.1) and the PDF reader (pdf.js 4.10.38). The guitar sound loads when the page opens, the drums when you first choose a beat, the bass when you first choose a bass line, and each reader the first time you open such a file, from jsDelivr (the drums of the bossa nova, latin rock and jazz brushes beats come from GitHub). Text tabs work offline, with a simpler made-up string sound, made-up drums and a made-up bass.
 
 The guitar and bass notes are recordings from [tonejs-instruments](https://github.com/Makefully-Studios/tonejs-instruments) (MIT licence on the packages).
 
 The drums are three hits of the acoustic kit that comes with [Sonic Pi](https://github.com/sonic-pi-net/sonic-pi/tree/v4.5.1/etc/samples) (`drum_heavy_kick`, `drum_snare_hard`, `drum_cymbal_closed`), which its authors placed in the public domain (CC0). The originals are on freesound.org, by Zajo and menegass.
+
+The bossa nova, latin rock and jazz brushes beats use two more kits, both in the public domain (CC0) too: [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) by Versilian Studios (the soft kick, the soft hi-hat, the stick across the snare, the cowbell and the congas) and [Swirly Drums](https://github.com/sfzinstruments/karoryfer.swirly-drums) by Karoryfer Samples (the brushes: the stir on the snare, the taps, and the hi-hat closed with the foot).
 
 If the browser blocks something when you open the file directly, serve the folder and go to http://localhost:8811:
 
@@ -26,7 +28,7 @@ After editing the page, do a hard refresh (`Ctrl+F5`), because the browser tends
 2. **Choose the notes**: drag across the strip of notes to pick them, drag the ends of the blue range to change it, drag across the tab, or use `−` / `+` and Previous / Next group.
    In a long solo the strip shows only a part: zoom with the Zoom buttons, the mouse wheel or the `+` and `-` keys, and scroll by dragging the thin bar above it (the whole solo) or with Shift and the wheel. Holding a drag at the edge of the strip scrolls it.
 3. **Play loop**, and set the tempo. Range and tempo can change while it plays.
-4. **Drums** adds a beat under the loop: rock, slow rock with a busy hi-hat, half-time or shuffle, with its own volume. The beat follows the bars of the tab, so the kick stays on beat 1 wherever the loop starts, and it keeps going through the pause before the repeat. It counts four beats in a bar.
+4. **Drums** adds a beat under the loop: rock, slow rock with a busy hi-hat, half-time, shuffle, bossa nova (the stick across the snare plays the bossa figure over two bars), latin rock (cowbell and congas over a rock kit) or jazz brushes (the brush stirs on the snare and taps the swing figure), with its own volume. The beat follows the bars of the tab, so the kick stays on beat 1 wherever the loop starts, and it keeps going through the pause before the repeat. It counts four beats in a bar.
 5. **Bass** adds a bass line that follows the chord of each bar of the loop: long notes, steady eighths, root and fifth, or walking, with its own volume. **Key** shows the chords it will play, in order (for example "auto: Bm | F# | A | E …", or "auto: B minor" when the loop stays on one chord), and changes when you move the loop. For a GuitarSet piece the chords are the ones written in its .jams file (load the piece again if you saved it before this was added). For any other tab they are a guess from the notes of each bar. Choose a key in the list and the bass stays on it for the whole loop, for that solo, until you set it back to auto. The bass keeps to the bars like the drums, and swings when the drums play the shuffle.
 
 | Key | Does |

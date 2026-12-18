@@ -114,7 +114,7 @@ footer{padding:20px 0 32px}
       <label>Timing <select id="timing"><option value="tab">from the tab</option><option value="even">even, one note per beat</option></select></label>
       <label>Pause before repeating <select id="rest"><option value="0">none</option><option value="1">1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option></select></label>
       <label><input type="checkbox" id="click"> Click</label>
-      <label>Drums <select id="beat"><option value="off">none</option><option value="rock">rock</option><option value="ballad">slow rock, busy hi-hat</option><option value="half">half-time</option><option value="shuffle">shuffle</option></select></label>
+      <label>Drums <select id="beat"><option value="off">none</option><option value="rock">rock</option><option value="ballad">slow rock, busy hi-hat</option><option value="half">half-time</option><option value="shuffle">shuffle</option><option value="bossa">bossa nova</option><option value="latin">latin rock</option><option value="brushes">jazz brushes</option></select></label>
       <label>Drum volume <input type="range" id="dvol" min="0" max="1" step=".05"></label>
       <label>Bass <select id="bass"><option value="off">none</option><option value="long">long notes</option><option value="eighths">steady eighths</option><option value="fifth">root and fifth</option><option value="walk">walking</option></select></label>
       <label>Key <select id="key"></select></label>
@@ -636,34 +636,57 @@ function sing(o,i,t,len){
 function tock(t,first){ const c=ac.createOscillator(),g=ac.createGain(); c.frequency.setValueAtTime(first?1250:900,t); c.frequency.exponentialRampToValueAtTime(first?850:620,t+.03); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.22,t+.002); g.gain.exponentialRampToValueAtTime(.001,t+.06); c.connect(g);g.connect(amp().vol);c.start(t);c.stop(t+.07); }
 
 /* ---------- drums: a recorded kit playing a beat under the loop ---------- */
-/* Samples: the acoustic kit of Sonic Pi (public domain, CC0), three hits. Each entry is the file and how loud it sits. */
-const KIT={dir:'https://cdn.jsdelivr.net/gh/sonic-pi-net/sonic-pi@v4.5.1/etc/samples/',files:{kick:['drum_heavy_kick.flac',1],snare:['drum_snare_hard.flac',.8],hat:['drum_cymbal_closed.flac',.42]}};
-/* one bar of four beats, cut in `grid` parts a beat; each figure is how hard that part is hit (0 is not at all) */
+/* Samples, all public domain (CC0): the acoustic kit of Sonic Pi for the rock beats; Virtuosity Drums (Versilian Studios) for the soft kick, the soft hi-hat,
+   the stick across the snare, the cowbell and the congas; Swirly Drums (Karoryfer Samples) for the brushes. Each entry is the file, how loud it sits,
+   and 1 for a sound that goes on (the brush stirring on the snare). Only the hits of the chosen beat are fetched. */
+const SP='https://cdn.jsdelivr.net/gh/sonic-pi-net/sonic-pi@v4.5.1/etc/samples/', VD='https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/', SW='https://raw.githubusercontent.com/sfzinstruments/karoryfer.swirly-drums/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/';
+const KIT={kick:[SP+'drum_heavy_kick.flac',1],snare:[SP+'drum_snare_hard.flac',.8],hat:[SP+'drum_cymbal_closed.flac',.42],
+  skick:[VD+'mid/kick/mid_kick_snoff_vl2_rr1.flac',.8],shat:[VD+'mid/hh/mid_hh_closed_vl2_rr1.flac',.3],rim:[VD+'mid/snare/mid_snare_crossstick_vl8.flac',.7],
+  bell:[VD+'perc/close/cowbell/Cowbell1_Normal_v2_rr1_Close.wav',.42],conga:[VD+'perc/close/conga/Conga_22_HitN_51_100_rr1_Close.wav',.7],slap:[VD+'perc/close/conga/Conga_17_HitHM1_71_127_rr1_Close.wav',.55],
+  tap:[SW+'snare_main/snare_hit_vl8_rr1_top.wav',.6],foot:[SW+'hat_foot/hh_foot_vl5_rr1.wav',.32],stir:[SW+'snare_stir/stir_dl3_rr1.wav',.4,1]};
+/* bars of four beats, cut in `grid` parts a beat; each figure is how hard that part is hit (0 is not at all). A row of two bars takes two bars to come round.
+   swing: the bass plays its off-beats late, with the drums */
 const PER=4, BEATS={off:null,
   rock:{grid:2,hits:{hat:'96969696',kick:'90009700',snare:'00900090'}},
   ballad:{grid:4,hits:{hat:'9464946494649464',kick:'9000006090000000',snare:'0000900000009000'}},
   half:{grid:2,hits:{hat:'96969696',kick:'90000000',snare:'00009000'}},
-  shuffle:{grid:3,hits:{hat:'906906906906',kick:'900000900000',snare:'000900000900'}}};
-const kit={}, kitMade={}, drumsOn=new Set(); let kitReady=null, drumBus=null, bar0=0;
-/* fetched once; the silence before each hit is skipped and the loudest point is brought to the same level */
-function loadKit(){ if(kitReady) return kitReady; const dec=new OfflineAudioContext(1,1,44100);
-  return kitReady=Promise.all(Object.entries(KIT.files).map(async([name,[file,gain]])=>{ try{ const r=await fetch(KIT.dir+file); if(!r.ok) return;
+  shuffle:{grid:3,swing:1,hits:{hat:'906906906906',kick:'900000900000',snare:'000900000900'}},
+  /* the stick across the snare plays the bossa figure over two bars; the kick is the heartbeat on 1, the "and" of 2, 3, the "and" of 4 */
+  bossa:{grid:2,hits:{shat:'75757575',skick:'80068006',rim:'9009009000900900'}},
+  /* a rock kit with a cowbell on the beats and a conga: muted touches, a slap on 2, two open notes on 4 */
+  latin:{grid:4,hits:{bell:'9000600090006000',hat:'0040004000400040',kick:'9000006090000000',snare:'0000700000007000',slap:'3030700030300000',conga:'0000000000008070'}},
+  /* brushes: one stir on the snare a beat, leaning on 2 and 4, the taps of the swing figure over it, the hi-hat closed with the foot on 2 and 4, a kick that is barely there */
+  brushes:{grid:3,swing:1,hits:{stir:'600800600800',tap:'600705600705',foot:'000600000600',skick:'500300400300'}}};
+const kit={}, kitGot={}, kitMade={}, drumsOn=new Set(); let drumBus=null, bar0=0;
+/* each hit is fetched once, when a beat that plays it is chosen; the silence before it is skipped and its loudest point is brought to the same level.
+   A hit that fails to load is asked for again the next time, and the one made here plays meanwhile */
+function loadKit(){ const dec=new OfflineAudioContext(1,1,44100);
+  return Promise.all(Object.keys(BEATS[S.beat]?.hits||{}).map(name=>kitGot[name]||=(async()=>{ const [url,gain,long]=KIT[name]; try{ const r=await fetch(url); if(!r.ok) throw 0;
       const b=await dec.decodeAudioData(await r.arrayBuffer()); let pk=0,on=-1; const ch=[]; for(let c=0;c<b.numberOfChannels;c++) ch.push(b.getChannelData(c));
-      for(const d of ch) for(const v of d) pk=Math.max(pk,Math.abs(v)); if(!pk) return;
+      for(const d of ch) for(const v of d) pk=Math.max(pk,Math.abs(v)); if(!pk) throw 0;
       for(let i=0;i<b.length&&on<0;i++) for(const d of ch) if(Math.abs(d[i])>pk*.05){on=i;break}
-      kit[name]={b,at:Math.max(0,on/b.sampleRate-.001),gain:gain*.9/pk}; }catch(e){} })).then(()=>{ if(!Object.keys(kit).length) kitReady=null; return !!kitReady; }); }
-/* without internet: a kick, a snare and a hi-hat made here */
+      kit[name]={b,at:long?0:Math.max(0,on/b.sampleRate-.001),gain:gain*.9/pk,long}; return true; }catch(e){ delete kitGot[name]; return false; } })())); }
+/* without internet: every hit is made here. Each is one of a few kinds: a drum that drops in pitch, noise that dies away, or a ringing tone */
+const MADE={kick:['kick',.32],skick:['kick',.32],snare:['snare',.2],hat:['hat',.06,80],shat:['hat',.06,80],foot:['hat',.09,45],tap:['hat',.13,32],
+  rim:['tone',.06,70,1700,430],bell:['tone',.28,15,845,587],conga:['skin',.3,13,200],slap:['skin',.1,42,320],stir:['stir',2]};
 function madeDrum(name){ if(kitMade[name]) return kitMade[name];
-  const sr=ac.sampleRate,len=Math.floor(sr*(name==='kick'?.32:name==='snare'?.2:.06)),b=ac.createBuffer(1,len,sr),d=b.getChannelData(0); let w=0,lp=0;
+  const [kind,secs,die,f1,f2]=MADE[name], sr=ac.sampleRate,len=Math.floor(sr*secs),b=ac.createBuffer(1,len,sr),d=b.getChannelData(0); let w=0,lp=0;
   for(let i=0;i<len;i++){ const t=i/sr,n=Math.random()*2-1,fade=Math.min(1,(len-i)/200);
-    if(name==='kick'){ w+=2*Math.PI*(48+115*Math.exp(-t*28))/sr; d[i]=Math.sin(w)*Math.exp(-t*11)*fade }
-    else if(name==='snare'){ w+=2*Math.PI*185/sr; lp+=.5*(n-lp); d[i]=((n-lp)*.8*Math.exp(-t*24)+Math.sin(w)*.5*Math.exp(-t*30))*fade }
-    else { lp+=.25*(n-lp); d[i]=(n-lp)*Math.exp(-t*80)*fade } }
-  return kitMade[name]={b,at:0,gain:KIT.files[name][1]*.9}; }
+    if(kind==='kick'){ w+=2*Math.PI*(48+115*Math.exp(-t*28))/sr; d[i]=Math.sin(w)*Math.exp(-t*11)*fade }
+    else if(kind==='snare'){ w+=2*Math.PI*185/sr; lp+=.5*(n-lp); d[i]=((n-lp)*.8*Math.exp(-t*24)+Math.sin(w)*.5*Math.exp(-t*30))*fade }
+    else if(kind==='tone'){ d[i]=(Math.sin(2*Math.PI*f1*t)*.6+Math.sin(2*Math.PI*f2*t)*.4)*Math.exp(-t*die)*fade }
+    else if(kind==='skin'){ w+=2*Math.PI*f1*(1+.45*Math.exp(-t*60))/sr; d[i]=(Math.sin(w)*.9+n*.25*Math.exp(-t*150))*Math.exp(-t*die)*fade }
+    else if(kind==='stir'){ lp+=.35*(n-lp); d[i]=(n-lp)*.3 }
+    else { lp+=.25*(n-lp); d[i]=(n-lp)*Math.exp(-t*die)*fade } }
+  return kitMade[name]={b,at:0,gain:KIT[name][1]*.9,long:KIT[name][2]}; }
 function drumOut(){ if(!drumBus||drumBus.context!==ac){ drumBus=ac.createGain(); drumBus.connect(ac.destination) } return drumBus; }
 function drumsUp(){ const p=drumOut().gain; p.cancelScheduledValues(0); p.setValueAtTime(S.dvol,ac.currentTime); }
-function hit(name,t,v){ const p=kit[name]||madeDrum(name),src=ac.createBufferSource(),g=ac.createGain(); src.buffer=p.b; g.gain.value=p.gain*v*(.92+Math.random()*.16);
-  src.connect(g); g.connect(drumOut()); src.start(Math.max(t,ac.currentTime),p.at); drumsOn.add(src); src.onended=()=>drumsOn.delete(src); }
+/* len: for a sound that goes on, how long this stroke lasts. It is cut from anywhere in the recording, swells and falls back, and joins the next one */
+function hit(name,t,v,len){ const p=kit[name]||madeDrum(name),src=ac.createBufferSource(),g=ac.createGain(),lvl=p.gain*v*(.92+Math.random()*.16); src.buffer=p.b; t=Math.max(t,ac.currentTime);
+  if(p.long){ const q=g.gain; q.setValueAtTime(0,t); q.linearRampToValueAtTime(lvl*.3,t+.04); q.linearRampToValueAtTime(lvl,t+len*.3); q.linearRampToValueAtTime(lvl*.3,t+len); q.linearRampToValueAtTime(0,t+len+.04);
+    src.start(t,Math.random()*Math.max(0,p.b.duration-len-.1),len+.06) }
+  else { g.gain.value=lvl; src.start(t,p.at) }
+  src.connect(g); g.connect(drumOut()); drumsOn.add(src); src.onended=()=>drumsOn.delete(src); }
 function drumsOff(){ if(!drumBus) return; const t=ac.currentTime; drumBus.gain.setTargetAtTime(0,t,.012); drumsOn.forEach(s=>{try{s.stop(t+.08)}catch(e){}}); drumsOn.clear(); }
 /* where the loop starts inside its bar, in beats: the drums follow the bars of the tab, not the first note of the loop.
    A recording knows the time of each note. Elsewhere the place is counted over the bars around, which works when they hold four beats;
@@ -678,9 +701,9 @@ function barPlace(o){ const s=o.steps,a=o.a,x=s[a]; if(S.timing==='even'||!x) re
   if(lo<hi-.01&&first.filter(e=>e>lo-.02).length>=Math.max(2,first.length/4)) return (lo+ca)%PER;
   let p=0; for(let i=a-1;i>=0&&s[i].bar===x.bar;i--) p+=s[i].d; return p%PER; }
 /* the hits that fall between pos and pos+d beats of the loop, which starts at time t */
-function beat(pos,d,t,spb){ const P=BEATS[S.beat]; if(!P) return; const g=P.grid,from=bar0+pos,bar=PER*g;
+function beat(pos,d,t,spb){ const P=BEATS[S.beat]; if(!P) return; const g=P.grid,from=bar0+pos;
   for(let n=Math.ceil((from-.01)*g);n<(from+d-.01)*g;n++){ const at=t+(n/g-from)*spb;
-    for(const name in P.hits){ const v=+P.hits[name][n%bar]; if(v) hit(name,at,v/9); } } }
+    for(const name in P.hits){ const h=P.hits[name],v=+h[n%h.length]; if(v) hit(name,at,v/9,spb); } } }
 
 /* ---------- bass: a line on the chord of each bar of the loop ---------- */
 /* Samples: tonejs-instruments (MIT), an electric bass, one note every three frets. */
@@ -743,7 +766,7 @@ function bassNote(m,t,len,v){ t=Math.max(t,ac.currentTime); bassCut(t,.008); con
   g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(level,t+.006); g.gain.setTargetAtTime(0,t+Math.max(.05,len-.03),.03); srcs.forEach(s=>{try{s.stop(t+len+.4)}catch(e){}});
   g.connect(bassOut()); bassLast={g,srcs}; }
 /* the notes of the line that fall between pos and pos+d beats of the loop, which starts at time t. It keeps to the bars as the drums do, and swings with the shuffle. */
-function bassLine(pos,d,t,spb){ const P=LINES[S.bass]; if(!P) return; const sw=S.beat==='shuffle'?2/3:.5, from=bar0+pos, at=n=>(n>>1)+(n&1?sw:0);
+function bassLine(pos,d,t,spb){ const P=LINES[S.bass]; if(!P) return; const sw=BEATS[S.beat]?.swing?2/3:.5, from=bar0+pos, at=n=>(n>>1)+(n&1?sw:0);
   for(let n=Math.max(0,Math.ceil((from-.01)*2)-1);at(n)<from+d-.01;n++){ if(at(n)<from-.01) continue;
     const row=P[(n>>3)%P.length], c=row[n&7]; if(c==='.') continue;
     let e=n+1; while(e>>3===n>>3&&row[e&7]==='.') e++;      /* it lasts until the next note of the bar */
