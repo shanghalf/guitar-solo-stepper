@@ -116,6 +116,9 @@ footer{padding:20px 0 32px}
       <label><input type="checkbox" id="click"> Click</label>
       <label>Drums <select id="beat"><option value="off">none</option><option value="rock">rock</option><option value="ballad">slow rock, busy hi-hat</option><option value="half">half-time</option><option value="shuffle">shuffle</option></select></label>
       <label>Drum volume <input type="range" id="dvol" min="0" max="1" step=".05"></label>
+      <label>Bass <select id="bass"><option value="off">none</option><option value="long">long notes</option><option value="eighths">steady eighths</option><option value="fifth">root and fifth</option><option value="walk">walking</option></select></label>
+      <label>Key <select id="key"></select></label>
+      <label>Bass volume <input type="range" id="bvol" min="0" max="1" step=".05"></label>
       <label><input type="checkbox" id="snd"> Guitar sound</label>
       <label id="realL" hidden><input type="checkbox" id="real"> Real recording</label>
       <button type="button" id="recAdd" hidden>Add the real recording</button>
@@ -525,7 +528,7 @@ const makeSolo=(name,p)=>{ const steps=JSON.parse(JSON.stringify(p.steps)); setF
 function upgrade(S){ for(const o of S.solos) if(o.a===undefined){
     o.steps.forEach((x,i)=>{if(!x.d){const g=o.steps[i+1]?.gap;x.d=Math.max(.25,Math.round(g||4)/4)} delete x.gap});
     const p=o.p||0; o.a=o.br?.[p]||0; o.b=(o.br?.[p+1]??o.steps.length)-1; o.i=o.a; o.tempo=60; o.bpm=null; delete o.br; delete o.p; delete o.reps; delete o.chords; }
-  S.rest??=1; S.click??=false; S.timing??='tab'; S.snd=S.snd!==false; if(!TONES[S.tone]) S.tone='lead'; S.vol??=.7; S.real??=true; if(!BEATS[S.beat]) S.beat='off'; S.dvol??=.6; delete S.mode; delete S.gap; return S; }
+  S.rest??=1; S.click??=false; S.timing??='tab'; S.snd=S.snd!==false; if(!TONES[S.tone]) S.tone='lead'; S.vol??=.7; S.real??=true; if(!BEATS[S.beat]) S.beat='off'; S.dvol??=.6; if(!LINES[S.bass]) S.bass='off'; S.bvol??=.7; delete S.mode; delete S.gap; return S; }
 
 /* ---------- state ---------- */
 const KEY='solo-stepper-v1';
@@ -676,6 +679,54 @@ function beat(pos,d,t,spb){ const P=BEATS[S.beat]; if(!P) return; const g=P.grid
   for(let n=Math.ceil((from-.01)*g);n<(from+d-.01)*g;n++){ const at=t+(n/g-from)*spb;
     for(const name in P.hits){ const v=+P.hits[name][n%bar]; if(v) hit(name,at,v/9); } } }
 
+/* ---------- bass: a line in the key of the loop ---------- */
+/* Samples: tonejs-instruments (MIT), an electric bass, one note every three frets. */
+const BASS={dir:'https://cdn.jsdelivr.net/npm/tonejs-instrument-bass-electric-mp3@1.1.2/',notes:{G1:31,As1:34,Cs2:37,E2:40,G2:43,As2:46,Cs3:49,E3:52,G3:55}};
+/* one bar in eight parts: R the key note, 3 its third, 5 its fifth, 6 the sixth (seventh in a minor key), 8 the key note an octave up. Two bars take turns. */
+const LINES={off:null,long:['R...R...'],eighths:['RRRRRRRR'],fifth:['R..R5..5'],walk:['R.3.5.6.','8.6.5.3.']};
+const DEG={R:[0,0],3:[4,3],5:[7,7],6:[9,10],8:[12,12]};
+/* how much each note of the scale is heard in a major and in a minor key (Temperley's figures, counted in the Kostka and Payne harmony book) */
+const TONAL=[[.748,.06,.488,.082,.67,.46,.096,.715,.104,.366,.057,.4],[.712,.084,.474,.618,.049,.46,.105,.747,.404,.067,.133,.33]];
+const keyName=k=>NAMES[k%12]+(k<12?' major':' minor');
+/* the key the notes of the loop fit best, 0 to 11 major and 12 to 23 minor from C. Its first and last notes count more;
+   the bars around the loop count a little, to settle a loop of very few notes. */
+function guessKey(o){ const s=o.steps, hist=(from,to,skip)=>{ const h=new Array(12).fill(0); let sum=0;
+    for(let i=from;i<=to;i++){ if(skip&&i>=o.a&&i<=o.b) continue; for(const n of s[i].n){ const m=o.tuning[n.s-1]+n.f+(n.bend>=1&&!n.rel?Math.round(n.bend):0), w=Math.min(2,s[i].d)*(!skip&&(i===o.a||i===o.b)?1.5:1); h[(m%12+12)%12]+=w; sum+=w } }
+    return sum?h.map(v=>v/sum):h; };
+  let lo=o.a, hi=o.b; const near=(i,j)=>s[i].bar===undefined?Math.abs(i-j)<=12:Math.abs(s[i].bar-s[j].bar)<=2;
+  while(lo>0&&near(lo-1,o.a)) lo--; while(hi<s.length-1&&near(hi+1,o.b)) hi++;
+  const L=hist(o.a,o.b), A=hist(lo,hi,true), h=L.map((v,i)=>v+.15*A[i]), mean=h.reduce((a,b)=>a+b)/12; let best=0, top=-2;
+  for(let k=0;k<24;k++){ const P=TONAL[k<12?0:1], pm=P.reduce((a,b)=>a+b)/12; let xy=0,xx=0,yy=0;
+    for(let i=0;i<12;i++){ const x=h[(i+k)%12]-mean, y=P[i]-pm; xy+=x*y; xx+=x*x; yy+=y*y }
+    const r=xx?xy/Math.sqrt(xx*yy):0; if(r>top+1e-9){top=r;best=k} }
+  return best; }
+const keyOf=o=>o.key??guessKey(o);
+const bassBank=new Map(); let bassReady=null, bassBus=null, bassLast=null, bassKey=0;
+/* fetched once, when a bass line is first chosen */
+function loadBass(){ if(bassReady) return bassReady; const dec=new OfflineAudioContext(1,1,44100);
+  return bassReady=Promise.all(Object.entries(BASS.notes).map(async([name,m])=>{ try{ const r=await fetch(BASS.dir+name+'.mp3'); if(!r.ok) return;
+      const b=await dec.decodeAudioData(await r.arrayBuffer()), d=b.getChannelData(0); let pk=0,on=0; for(const v of d) pk=Math.max(pk,Math.abs(v)); if(!pk) return;
+      while(Math.abs(d[on])<pk*.05) on++; bassBank.set(m,{b,at:Math.max(0,on/b.sampleRate-.002),gain:.9/pk}); }catch(e){} })).then(()=>{ if(!bassBank.size) bassReady=null; return !!bassReady; }); }
+function bassOut(){ if(!bassBus||bassBus.context!==ac){ bassBus=ac.createGain(); bassBus.connect(ac.destination); bassLast=null } return bassBus; }
+function bassUp(){ const p=bassOut().gain; p.cancelScheduledValues(0); p.setValueAtTime(S.bvol,ac.currentTime); }
+function bassCut(t,soft){ const v=bassLast; if(!v) return; bassLast=null; v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0,t,soft); v.srcs.forEach(s=>{try{s.stop(t+soft*8)}catch(e){}}); }
+function bassOff(){ if(!bassBus) return; const t=ac.currentTime; bassBus.gain.setTargetAtTime(0,t,.012); bassCut(t,.012); }
+/* one note at a time: each new note lets go of the one before. Without internet the bass is made here: two waves through a filter that closes. */
+function bassNote(m,t,len,v){ t=Math.max(t,ac.currentTime); bassCut(t,.008); const g=ac.createGain(), srcs=[]; let level=v;
+  if(bassBank.size){ let k=null; for(const q of bassBank.keys()) if(k===null||Math.abs(q-m)<Math.abs(k-m)) k=q;
+    const p=bassBank.get(k), src=ac.createBufferSource(); src.buffer=p.b; src.playbackRate.value=2**((m-k)/12); src.connect(g); src.start(t,p.at); srcs.push(src); level*=p.gain*.8; }
+  else { const f=440*2**((m-69)/12), lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.Q.value=1.2; lp.frequency.setValueAtTime(Math.min(1800,f*9),t); lp.frequency.exponentialRampToValueAtTime(f*2.5,t+.35); lp.connect(g);
+    for(const [type,amt] of [['triangle',.75],['sawtooth',.22]]){ const osc=ac.createOscillator(), a=ac.createGain(); osc.type=type; osc.frequency.value=f; a.gain.value=amt; osc.connect(a); a.connect(lp); osc.start(t); srcs.push(osc); }
+    level*=.36; g.gain.setTargetAtTime(level*.5,t+.03,.6); }
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(level,t+.006); g.gain.setTargetAtTime(0,t+Math.max(.05,len-.03),.03); srcs.forEach(s=>{try{s.stop(t+len+.4)}catch(e){}});
+  g.connect(bassOut()); bassLast={g,srcs}; }
+/* the notes of the line that fall between pos and pos+d beats of the loop, which starts at time t. It keeps to the bars as the drums do, and swings with the shuffle. */
+function bassLine(pos,d,t,spb){ const P=LINES[S.bass]; if(!P) return; const sw=S.beat==='shuffle'?2/3:.5, from=bar0+pos, at=n=>(n>>1)+(n&1?sw:0), minor=bassKey<12?0:1, root=31+(bassKey%12+5)%12;
+  for(let n=Math.max(0,Math.ceil((from-.01)*2)-1);at(n)<from+d-.01;n++){ if(at(n)<from-.01) continue;
+    const row=P[(n>>3)%P.length], c=row[n&7]; if(c==='.') continue;
+    let e=n+1; while(e>>3===n>>3&&row[e&7]==='.') e++;      /* it lasts until the next note of the bar */
+    bassNote(root+DEG[c][minor],t+(at(n)-from)*spb,(at(e)-at(n))*spb,n&7?.85:1); } }
+
 /* ---------- the real recording of a piece (GuitarSet: a .wav with one channel per string) ---------- */
 const REC_GAIN=1.3;
 /* a .wav of any channel count (GuitarSet: one channel per string) -> one channel */
@@ -804,7 +855,7 @@ function tick(){
     if(realOn(o)){ if(live.length) hush(nextT,true); if(S.timing==='even'){ if(rv.some(v=>v.key)) recStop(nextT); recSlice(o,k,nextT,len) } else recLoop(o,k,nextT); }
     else { if(rv.length) recStop(nextT); sing(o,k,nextT,len); }
     if(S.click) for(let b=Math.ceil(pos-1e-3);b<pos+d-1e-3;b++) tock(nextT+(b-pos)*spb,b===0);
-    if(!pos) bar0=barBeat(o); beat(pos,d,nextT,spb);
+    if(!pos){ bar0=barBeat(o); bassKey=keyOf(o) } beat(pos,d,nextT,spb); bassLine(pos,d,nextT,spb);
     const v=setTimeout(()=>{vis.delete(v);if(i<o.a||i>o.b)return;o.i=i;mark()},Math.max(0,(nextT-now)*1000)); vis.add(v);
     nextT+=d*spb; if(end){k=o.a;pos=0}else{k++;pos+=d}
   }
@@ -813,9 +864,9 @@ let waiting=false;
 async function play(){ if(timer){stop();return} if(waiting) return; audio();
   { const o=solo(); if(S.snd&&S.real&&o.rec&&!recs.has(o.rec)){ waiting=true; await loadRec(o.rec); waiting=false; } }
   if(S.snd&&!realOn(solo())&&!bank.get(TONES[S.tone].set)?.done){ waiting=true; $('play').textContent='Loading sound…'; await Promise.race([loadTone(),new Promise(r=>setTimeout(r,8000))]); waiting=false; }
-  if(S.beat!=='off') loadKit(); drumsUp();
+  if(S.beat!=='off') loadKit(); drumsUp(); if(S.bass!=='off') loadBass(); bassUp();
   fixing=false; roam=false; const o=solo(); drawFix(o); if(realOn(o)&&S.timing!=='even') slowed(o,o.a); k=o.a;pos=0;nextT=ac.currentTime+.12; timer=setInterval(tick,25); $('play').textContent='Stop'; }
-function stop(){ if(!timer) return; clearInterval(timer);timer=0; vis.forEach(clearTimeout);vis.clear(); hush(ac.currentTime,true); recStop(ac.currentTime); drumsOff(); $('play').textContent='Play loop'; save(); }
+function stop(){ if(!timer) return; clearInterval(timer);timer=0; vis.forEach(clearTimeout);vis.clear(); hush(ac.currentTime,true); recStop(ac.currentTime); drumsOff(); bassOff(); $('play').textContent='Play loop'; save(); }
 
 /* ---------- words ---------- */
 const where=n=>n.f?`${ORD[n.s]} string, fret ${n.f}`:`${ORD[n.s]} string, open`;
@@ -951,14 +1002,14 @@ function mark(moved){
   const fing=st.n.length>1?st.n.map(x=>`${ORD[x.s]} string: ${FINGERS[x.fg]}`).join(', ')+'.':n.f?FINGERS[n.fg][0].toUpperCase()+FINGERS[n.fg].slice(1)+`, note ${nname(noteY(o,n))}.`:`No finger, note ${nname(o.tuning[n.s-1])}.`;
   $('how').textContent=fing+' '+[...new Set(st.n.map(how))].join(' ');
   if(moved){ const z=size(o),L=o.steps.length; $('count').textContent=z+(z>1?' notes':' note'); $('less').disabled=z<2; $('more').disabled=z>=L; $('prevG').disabled=o.a===0; $('nextG').disabled=o.b===L-1;
-    $('ra').value=o.a+1; $('rb').value=o.b+1; $('ra').max=$('rb').max=L; if(fixing) drawFix(o); }
+    $('ra').value=o.a+1; $('rb').value=o.b+1; $('ra').max=$('rb').max=L; $('key').options[0].textContent='auto: '+keyName(guessKey(o)); $('key').value=o.key??''; if(fixing) drawFix(o); }
 }
 function draw(){
   const o=solo(); $('title').textContent=o.name;
   $('solo').innerHTML=S.solos.map(x=>`<option value="${x.id}"${x===o?' selected':''}>${esc(x.name)}</option>`).join('');
   drawTab(o); mark(true); drawFix(o); showTempo(o);
   $('viewNote').textContent=`Thick string at the ${S.lowTop?'top':'bottom'}, headstock on the ${S.nutR?'right':'left'}`;
-  $('dot').value=S.dot; $('timing').value=S.timing; $('rest').value=S.rest; $('click').checked=S.click; $('snd').checked=S.snd; $('tone').value=S.tone; $('vol').value=S.vol; $('beat').value=S.beat; $('dvol').value=S.dvol;
+  $('dot').value=S.dot; $('timing').value=S.timing; $('rest').value=S.rest; $('click').checked=S.click; $('snd').checked=S.snd; $('tone').value=S.tone; $('vol').value=S.vol; $('beat').value=S.beat; $('dvol').value=S.dvol; $('bass').value=S.bass; $('bvol').value=S.bvol;
   showReal(o); recSay('');
   $('del').hidden=S.solos.length<2; $('del').textContent=askDel?'Really remove it? Click again':'Remove this solo';
 }
@@ -1059,6 +1110,10 @@ $('tone').onchange=e=>{S.tone=e.target.value;loadTone();save()};
 $('vol').oninput=e=>{S.vol=+e.target.value;if(rig)rig.vol.gain.setTargetAtTime(S.vol,rig.ac.currentTime,.02);save()};
 $('beat').onchange=e=>{S.beat=e.target.value;if(S.beat!=='off')loadKit();save()};
 $('dvol').oninput=e=>{S.dvol=+e.target.value;if(drumBus&&timer)drumBus.gain.setTargetAtTime(S.dvol,ac.currentTime,.02);save()};
+$('key').innerHTML='<option value=""></option>'+['major','minor'].map((w,j)=>`<optgroup label="${w[0].toUpperCase()+w.slice(1)}">${NAMES.map((x,k)=>`<option value="${k+12*j}">${x} ${w}</option>`).join('')}</optgroup>`).join('');
+$('bass').onchange=e=>{S.bass=e.target.value;if(S.bass!=='off')loadBass();save()};
+$('key').onchange=e=>{const o=solo();if(e.target.value==='')delete o.key;else o.key=+e.target.value;bassKey=keyOf(o);save()};
+$('bvol').oninput=e=>{S.bvol=+e.target.value;if(bassBus&&timer)bassBus.gain.setTargetAtTime(S.bvol,ac.currentTime,.02);save()};
 for(const [id,key] of [['click','click'],['snd','snd']]) $(id).onchange=e=>{S[key]=e.target.checked;save()};
 $('timing').onchange=e=>{S.timing=e.target.value;save()}; $('rest').onchange=e=>{S.rest=+e.target.value;save()};
 $('flipS').onclick=()=>{S.lowTop=!S.lowTop;draw();save()}; $('flipN').onclick=()=>{S.nutR=!S.nutR;draw();save()};
@@ -1110,7 +1165,7 @@ function start(d){
   let saved=d&&d.S; if(!saved) try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}
   S=upgrade(saved&&saved.solos?.length?saved:{solos:[makeSolo('Warm-up in B minor',parseText(WARM))],cur:'',snd:true,dot:'finger',lowTop:false,nutR:false});
   $('name').value=d?.name??'Hotel California solo'; if(d?.text){$('text').value=d.text;readText()} if(d?.open) $('dlg').showModal();
-  loadTone(); if(S.beat!=='off') loadKit(); draw(); new ResizeObserver(()=>{ if(geo&&Math.abs($('neck').clientWidth-geo.W)>2) {drawNeck(solo());drawOver(solo());reveal(solo())} }).observe($('neck'));
+  loadTone(); if(S.beat!=='off') loadKit(); if(S.bass!=='off') loadBass(); draw(); new ResizeObserver(()=>{ if(geo&&Math.abs($('neck').clientWidth-geo.W)>2) {drawNeck(solo());drawOver(solo());reveal(solo())} }).observe($('neck'));
 }
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({S,name:$('name').value,text:$('text').value,open:$('dlg').open}));
