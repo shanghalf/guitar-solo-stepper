@@ -473,11 +473,13 @@ function jamsNote(n,curve,stat){
     const c=cut(A,B),d=cut(B,C); return [{t:n.time,end:c,f:A.L},{t:c,end:d,f:B.L,in:'h',fr:A.L},{t:d,end,f:A.L,in:'p',fr:B.L}]; }
   stat.unsure++; return one(P.slice().sort((x,y)=>(y.t1-y.t0)-(x.t1-x.t0))[0].L);
 }
+/* a chord as a .jams file writes it (D#:maj, A:min7), as a key number: 0 to 11 major and 12 to 23 minor from C */
+const chordCode=v=>{ const m=/^([A-G])([#b]?)(?::(.*))?/.exec(v||''); return m?({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1]]+(m[2]==='#'?1:m[2]==='b'?-1:0)+12)%12+(/^(min|dim|hdim)/.test(m[3]||'')?12:0):null; };
 function fromJams(j){
   const all=j.annotations||[], of=(ns,s)=>all.find(a=>a.namespace===ns&&(s===undefined||+a.annotation_metadata?.data_source===s));
   const rows=d=>!d?[]:Array.isArray(d)?d:(d.time||[]).map((t,i)=>({time:t,duration:d.duration[i],value:d.value[i]}));
   const tempo=+rows(of('tempo')?.data)[0]?.value||null, spb=60/(tempo||120), per=+rows(of('beat_position')?.data)[0]?.value?.num_beats||4;
-  const stat={muted:0,odd:0,legato:0,unsure:0,live:1}, ev=[];
+  const stat={muted:0,odd:0,legato:0,unsure:0,live:1}, ev=[], chords=rows(of('chord')?.data).map(r=>[r.time,r.time+r.duration,chordCode(r.value)]).filter(c=>c[2]!==null);
   for(let k=0;k<6;k++){ const s=6-k, open=STD[s-1], nt=rows(of('note_midi',k)?.data).filter(n=>n.duration>0); if(!nt.length) continue;
     const d=nt.map(n=>n.value-Math.round(n.value)).sort((x,y)=>x-y), off=d[d.length>>1];   /* how far this string is from concert pitch */
     const curve=rows(of('pitch_contour',k)?.data).filter(p=>p.value&&p.value.frequency>0).map(p=>[p.time,69+12*Math.log2(p.value.frequency/440)-open-off]);
@@ -491,6 +493,7 @@ function fromJams(j){
     const st={t:r3(t),bar:Math.floor((t/spb+.12)/per)+1,d:Math.max(.03,r3(((nx||last)-t)/spb)),n:g.map(x=>{ const n={s:x.s,f:x.f,in:x.in||''}; if(x.fr!==undefined)n.fr=x.fr; if(x.bend)n.bend=x.bend; if(x.rel)n.rel=1; if(x.vib)n.vib=1;
       if(nx&&x.end>nx+.08) n.ring=r3((x.end-t)/spb); return n; }).sort((x,y)=>x.s-y.s)};
     if(nx&&nx-last>Math.max(.06,.12*spb)) st.l=Math.max(.05,r3((last-t)/spb));
+    const c=chords.find(c=>t+.12*spb>=c[0]&&t+.12*spb<c[1]); if(c) st.ch=c[2];      /* the chord the piece is on at this note */
     return st; });
   return {steps,bars:steps.length?steps[steps.length-1].bar:0,sections:[],tuning:STD.slice(),stat,bpm:tempo&&Math.round(tempo)};
 }
@@ -679,29 +682,48 @@ function beat(pos,d,t,spb){ const P=BEATS[S.beat]; if(!P) return; const g=P.grid
   for(let n=Math.ceil((from-.01)*g);n<(from+d-.01)*g;n++){ const at=t+(n/g-from)*spb;
     for(const name in P.hits){ const v=+P.hits[name][n%bar]; if(v) hit(name,at,v/9); } } }
 
-/* ---------- bass: a line in the key of the loop ---------- */
+/* ---------- bass: a line on the chord of each bar of the loop ---------- */
 /* Samples: tonejs-instruments (MIT), an electric bass, one note every three frets. */
 const BASS={dir:'https://cdn.jsdelivr.net/npm/tonejs-instrument-bass-electric-mp3@1.1.2/',notes:{G1:31,As1:34,Cs2:37,E2:40,G2:43,As2:46,Cs3:49,E3:52,G3:55}};
-/* one bar in eight parts: R the key note, 3 its third, 5 its fifth, 6 the sixth (seventh in a minor key), 8 the key note an octave up. Two bars take turns. */
+/* one bar in eight parts: R the note the chord is named after, 3 its third, 5 its fifth, 6 the sixth (seventh in a minor chord), 8 the first note an octave up. Two bars take turns. */
 const LINES={off:null,long:['R...R...'],eighths:['RRRRRRRR'],fifth:['R..R5..5'],walk:['R.3.5.6.','8.6.5.3.']};
 const DEG={R:[0,0],3:[4,3],5:[7,7],6:[9,10],8:[12,12]};
 /* how much each note of the scale is heard in a major and in a minor key (Temperley's figures, counted in the Kostka and Payne harmony book) */
 const TONAL=[[.748,.06,.488,.082,.67,.46,.096,.715,.104,.366,.057,.4],[.712,.084,.474,.618,.049,.46,.105,.747,.404,.067,.133,.33]];
 const keyName=k=>NAMES[k%12]+(k<12?' major':' minor');
-/* the key the notes of the loop fit best, 0 to 11 major and 12 to 23 minor from C. Its first and last notes count more;
-   the bars around the loop count a little, to settle a loop of very few notes. */
-function guessKey(o){ const s=o.steps, hist=(from,to,skip)=>{ const h=new Array(12).fill(0); let sum=0;
-    for(let i=from;i<=to;i++){ if(skip&&i>=o.a&&i<=o.b) continue; for(const n of s[i].n){ const m=o.tuning[n.s-1]+n.f+(n.bend>=1&&!n.rel?Math.round(n.bend):0), w=Math.min(2,s[i].d)*(!skip&&(i===o.a||i===o.b)?1.5:1); h[(m%12+12)%12]+=w; sum+=w } }
-    return sum?h.map(v=>v/sum):h; };
-  let lo=o.a, hi=o.b; const near=(i,j)=>s[i].bar===undefined?Math.abs(i-j)<=12:Math.abs(s[i].bar-s[j].bar)<=2;
-  while(lo>0&&near(lo-1,o.a)) lo--; while(hi<s.length-1&&near(hi+1,o.b)) hi++;
-  const L=hist(o.a,o.b), A=hist(lo,hi,true), h=L.map((v,i)=>v+.15*A[i]), mean=h.reduce((a,b)=>a+b)/12; let best=0, top=-2;
+const chordName=k=>NAMES[k%12]+(k<12?'':'m');
+const tone=(o,n)=>((o.tuning[n.s-1]+n.f+(n.bend>=1&&!n.rel?Math.round(n.bend):0))%12+12)%12;      /* a note bent up and left there counts as the note it reaches */
+/* the key a set of notes fits best, 0 to 11 major and 12 to 23 minor from C. h is how much each of the twelve notes is heard. */
+function fit(h){ const mean=h.reduce((a,b)=>a+b)/12; let best=0, top=-2;
   for(let k=0;k<24;k++){ const P=TONAL[k<12?0:1], pm=P.reduce((a,b)=>a+b)/12; let xy=0,xx=0,yy=0;
     for(let i=0;i<12;i++){ const x=h[(i+k)%12]-mean, y=P[i]-pm; xy+=x*y; xx+=x*x; yy+=y*y }
     const r=xx?xy/Math.sqrt(xx*yy):0; if(r>top+1e-9){top=r;best=k} }
   return best; }
-const keyOf=o=>o.key??guessKey(o);
-const bassBank=new Map(); let bassReady=null, bassBus=null, bassLast=null, bassKey=0;
+/* the notes of the loop, each by its length. The first and last count more; the bars around the loop count a little, to settle a loop of very few notes. */
+function loopNotes(o){ const s=o.steps, hist=(from,to,skip)=>{ const h=new Array(12).fill(0); let sum=0;
+    for(let i=from;i<=to;i++){ if(skip&&i>=o.a&&i<=o.b) continue; for(const n of s[i].n){ const w=Math.min(2,s[i].d)*(!skip&&(i===o.a||i===o.b)?1.5:1); h[tone(o,n)]+=w; sum+=w } }
+    return sum?h.map(v=>v/sum):h; };
+  let lo=o.a, hi=o.b; const near=(i,j)=>s[i].bar===undefined?Math.abs(i-j)<=12:Math.abs(s[i].bar-s[j].bar)<=2;
+  while(lo>0&&near(lo-1,o.a)) lo--; while(hi<s.length-1&&near(hi+1,o.b)) hi++;
+  const L=hist(o.a,o.b), A=hist(lo,hi,true); return L.map((v,i)=>v+.15*A[i]); }
+const guessKey=o=>fit(loopNotes(o));
+/* the chord of each bar of the loop, from the bar the loop starts in. A .jams file has its chords written. Elsewhere it is a guess:
+   the key the notes of that bar fit best, the whole loop counting a little. A bar with less than half a beat of notes keeps the chord before it. */
+function barChords(o){ const s=o.steps, K=loopNotes(o), H=[], W=[]; let x=barBeat(o);
+  for(let i=o.a;i<=o.b;i++){ const d=dur(o,i);
+    for(let b=Math.floor(x/PER+1e-6);b*PER<x+d-1e-6;b++){ const w=Math.min(2,Math.min(x+d,b*PER+PER)-Math.max(x,b*PER)); H[b]=H[b]||new Array(12).fill(0); W[b]=W[b]||new Map();
+      for(const n of s[i].n) H[b][tone(o,n)]+=w; if(s[i].ch!==undefined) W[b].set(s[i].ch,(W[b].get(s[i].ch)||0)+w); }
+    x+=d; }
+  const out=[]; let c=fit(K), last=0;
+  for(let b=0;b<H.length;b++){ const h=H[b], sum=h?h.reduce((a,v)=>a+v):0;
+    if(sum>=.5){ c=W[b].size?[...W[b]].sort((p,q)=>q[1]-p[1])[0][0]:fit(h.map((v,i)=>v/sum+.15*K[i])); last=b }
+    out.push(c); }
+  return out.slice(0,last+1); }
+/* what the bass plays on: one key all through when it was chosen by hand */
+const chordsOf=o=>o.key!==undefined?[o.key]:barChords(o);
+/* for the Key list: the chords in the order they come, a chord held over several bars named once */
+const chordsLabel=o=>{ const c=barChords(o).filter((k,i,a)=>!i||k!==a[i-1]); return c.length<2?keyName(c[0]):c.slice(0,4).map(chordName).join(' | ')+(c.length>4?' …':''); };
+const bassBank=new Map(); let bassReady=null, bassBus=null, bassLast=null, bassCh=[0];
 /* fetched once, when a bass line is first chosen */
 function loadBass(){ if(bassReady) return bassReady; const dec=new OfflineAudioContext(1,1,44100);
   return bassReady=Promise.all(Object.entries(BASS.notes).map(async([name,m])=>{ try{ const r=await fetch(BASS.dir+name+'.mp3'); if(!r.ok) return;
@@ -721,11 +743,12 @@ function bassNote(m,t,len,v){ t=Math.max(t,ac.currentTime); bassCut(t,.008); con
   g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(level,t+.006); g.gain.setTargetAtTime(0,t+Math.max(.05,len-.03),.03); srcs.forEach(s=>{try{s.stop(t+len+.4)}catch(e){}});
   g.connect(bassOut()); bassLast={g,srcs}; }
 /* the notes of the line that fall between pos and pos+d beats of the loop, which starts at time t. It keeps to the bars as the drums do, and swings with the shuffle. */
-function bassLine(pos,d,t,spb){ const P=LINES[S.bass]; if(!P) return; const sw=S.beat==='shuffle'?2/3:.5, from=bar0+pos, at=n=>(n>>1)+(n&1?sw:0), minor=bassKey<12?0:1, root=31+(bassKey%12+5)%12;
+function bassLine(pos,d,t,spb){ const P=LINES[S.bass]; if(!P) return; const sw=S.beat==='shuffle'?2/3:.5, from=bar0+pos, at=n=>(n>>1)+(n&1?sw:0);
   for(let n=Math.max(0,Math.ceil((from-.01)*2)-1);at(n)<from+d-.01;n++){ if(at(n)<from-.01) continue;
     const row=P[(n>>3)%P.length], c=row[n&7]; if(c==='.') continue;
     let e=n+1; while(e>>3===n>>3&&row[e&7]==='.') e++;      /* it lasts until the next note of the bar */
-    bassNote(root+DEG[c][minor],t+(at(n)-from)*spb,(at(e)-at(n))*spb,n&7?.85:1); } }
+    const ch=bassCh[Math.min(n>>3,bassCh.length-1)];      /* the chord of this bar; the last one holds through the pause */
+    bassNote(31+(ch%12+5)%12+DEG[c][ch<12?0:1],t+(at(n)-from)*spb,(at(e)-at(n))*spb,n&7?.85:1); } }
 
 /* ---------- the real recording of a piece (GuitarSet: a .wav with one channel per string) ---------- */
 const REC_GAIN=1.3;
@@ -855,7 +878,7 @@ function tick(){
     if(realOn(o)){ if(live.length) hush(nextT,true); if(S.timing==='even'){ if(rv.some(v=>v.key)) recStop(nextT); recSlice(o,k,nextT,len) } else recLoop(o,k,nextT); }
     else { if(rv.length) recStop(nextT); sing(o,k,nextT,len); }
     if(S.click) for(let b=Math.ceil(pos-1e-3);b<pos+d-1e-3;b++) tock(nextT+(b-pos)*spb,b===0);
-    if(!pos){ bar0=barBeat(o); bassKey=keyOf(o) } beat(pos,d,nextT,spb); bassLine(pos,d,nextT,spb);
+    if(!pos){ bar0=barBeat(o); bassCh=chordsOf(o) } beat(pos,d,nextT,spb); bassLine(pos,d,nextT,spb);
     const v=setTimeout(()=>{vis.delete(v);if(i<o.a||i>o.b)return;o.i=i;mark()},Math.max(0,(nextT-now)*1000)); vis.add(v);
     nextT+=d*spb; if(end){k=o.a;pos=0}else{k++;pos+=d}
   }
@@ -1002,7 +1025,7 @@ function mark(moved){
   const fing=st.n.length>1?st.n.map(x=>`${ORD[x.s]} string: ${FINGERS[x.fg]}`).join(', ')+'.':n.f?FINGERS[n.fg][0].toUpperCase()+FINGERS[n.fg].slice(1)+`, note ${nname(noteY(o,n))}.`:`No finger, note ${nname(o.tuning[n.s-1])}.`;
   $('how').textContent=fing+' '+[...new Set(st.n.map(how))].join(' ');
   if(moved){ const z=size(o),L=o.steps.length; $('count').textContent=z+(z>1?' notes':' note'); $('less').disabled=z<2; $('more').disabled=z>=L; $('prevG').disabled=o.a===0; $('nextG').disabled=o.b===L-1;
-    $('ra').value=o.a+1; $('rb').value=o.b+1; $('ra').max=$('rb').max=L; $('key').options[0].textContent='auto: '+keyName(guessKey(o)); $('key').value=o.key??''; if(fixing) drawFix(o); }
+    $('ra').value=o.a+1; $('rb').value=o.b+1; $('ra').max=$('rb').max=L; $('key').options[0].textContent='auto: '+chordsLabel(o); $('key').value=o.key??''; if(fixing) drawFix(o); }
 }
 function draw(){
   const o=solo(); $('title').textContent=o.name;
@@ -1112,10 +1135,10 @@ $('beat').onchange=e=>{S.beat=e.target.value;if(S.beat!=='off')loadKit();save()}
 $('dvol').oninput=e=>{S.dvol=+e.target.value;if(drumBus&&timer)drumBus.gain.setTargetAtTime(S.dvol,ac.currentTime,.02);save()};
 $('key').innerHTML='<option value=""></option>'+['major','minor'].map((w,j)=>`<optgroup label="${w[0].toUpperCase()+w.slice(1)}">${NAMES.map((x,k)=>`<option value="${k+12*j}">${x} ${w}</option>`).join('')}</optgroup>`).join('');
 $('bass').onchange=e=>{S.bass=e.target.value;if(S.bass!=='off')loadBass();save()};
-$('key').onchange=e=>{const o=solo();if(e.target.value==='')delete o.key;else o.key=+e.target.value;bassKey=keyOf(o);save()};
+$('key').onchange=e=>{const o=solo();if(e.target.value==='')delete o.key;else o.key=+e.target.value;bassCh=chordsOf(o);save()};
 $('bvol').oninput=e=>{S.bvol=+e.target.value;if(bassBus&&timer)bassBus.gain.setTargetAtTime(S.bvol,ac.currentTime,.02);save()};
 for(const [id,key] of [['click','click'],['snd','snd']]) $(id).onchange=e=>{S[key]=e.target.checked;save()};
-$('timing').onchange=e=>{S.timing=e.target.value;save()}; $('rest').onchange=e=>{S.rest=+e.target.value;save()};
+$('timing').onchange=e=>{S.timing=e.target.value;save();mark(true)}; $('rest').onchange=e=>{S.rest=+e.target.value;save()};
 $('flipS').onclick=()=>{S.lowTop=!S.lowTop;draw();save()}; $('flipN').onclick=()=>{S.nutR=!S.nutR;draw();save()};
 $('dot').onchange=e=>{S.dot=e.target.value;draw();save()};
 $('solo').onchange=e=>{stop();S.cur=e.target.value;askDel=false;fixing=false;sel=0;draw();save()};
