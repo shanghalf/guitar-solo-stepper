@@ -44,6 +44,10 @@ label{display:inline-flex;align-items:center;gap:8px}
 #neck svg{display:block;width:100%;border-radius:6px;touch-action:manipulation}
 #neck.fixing svg{cursor:crosshair;outline:2px dashed var(--next);outline-offset:3px}
 #mini svg{display:block;width:100%;margin-top:6px}
+#neck2 svg{display:block;width:100%;border-radius:6px}
+#necks{display:flex;flex-direction:column} #necks.swap #nk2{order:-1}
+.cap{margin:10px 0 4px;font:600 17px/1.2 var(--display)} .cap span{font:400 14px var(--body);margin-left:6px}
+#parts{margin:0 0 2px} #parts button{min-height:34px;min-width:76px}
 .view{justify-content:space-between;margin:10px 0 18px}
 .transport{display:grid;grid-template-columns:auto minmax(220px,1fr) auto;gap:14px 28px;align-items:center;margin-top:14px}
 #play{min-height:60px;min-width:170px;font-size:20px;font-weight:600;background:var(--now);border-color:var(--now);color:var(--now-ink)}
@@ -96,8 +100,11 @@ footer{padding:20px 0 32px}
   <button id="load" class="go" type="button">Load a tab</button>
 </header>
 <main>
-  <div id="neck"></div>
-  <div id="mini" aria-hidden="true"></div>
+  <div class="row" id="parts" role="group" aria-label="What plays" hidden><span class="small soft">Play</span><button type="button" data-part="solo">Solo</button><button type="button" data-part="comp">Chords</button><button type="button" data-part="both">Both</button></div>
+  <div id="necks">
+    <div id="nk1"><p class="cap" id="cap1" hidden></p><div id="neck"></div><div id="mini" aria-hidden="true"></div></div>
+    <div id="nk2" hidden><p class="cap" id="cap2"></p><div id="neck2"></div></div>
+  </div>
   <section class="transport" aria-label="Loop">
     <button id="play" type="button">Play loop</button>
     <div class="tempo">
@@ -170,6 +177,7 @@ footer{padding:20px 0 32px}
         <p class="small soft" id="pcount"></p>
       </div>
     </div>
+    <label id="pairBox" hidden><input type="checkbox" id="pair"> <span id="pairT"></span></label>
     <div id="wavBox" hidden>
       <label for="wav1" id="wavL"></label>
       <input id="wav1" type="file" accept=".wav" style="display:block;margin-top:6px;width:100%;padding:8px">
@@ -464,8 +472,8 @@ async function readPdf(bytes){
 const JAMS_STYLE={BN:'Bossa nova',SS:'Singer-songwriter'}, JAMS_TUNE={1:'12-bar blues',2:'Autumn Leaves',3:"Pachelbel's Canon"};
 function jamsParts(file){ const m=/^(\d+)_([A-Za-z]+)(\d+)-(\d+)-([A-G][#b]?)_(solo|comp)/.exec(file);
   return m&&{player:m[1],style:JAMS_STYLE[m[2]]||m[2],n:+m[3],tune:JAMS_TUNE[+m[3]]||'tune '+m[3],bpm:+m[4],key:m[5],kind:m[6]}; }
-const jamsLine=p=>`in ${p.key}, ${p.bpm} bpm, ${p.kind==='solo'?'solo':'chords'}, player ${p.player}`;
-function jamsName(file){ const p=jamsParts(file); return p?`${p.style}, ${p.tune} ${jamsLine(p)}`:file.replace(/\.[^.]+$/,''); }
+const jamsLine=(p,pair)=>`in ${p.key}, ${p.bpm} bpm, ${pair?'solo and chords':p.kind==='solo'?'solo':'chords'}, player ${p.player}`;
+function jamsName(file,pair){ const p=jamsParts(file); return p?`${p.style}, ${p.tune} ${jamsLine(p,pair)}`:file.replace(/\.[^.]+$/,''); }
 /* one string's note, cut where its pitch settles on another fret without a new pick: hammer-on, pull-off, slide or bend */
 function jamsNote(n,curve,stat){
   const end=n.time+n.duration, a=n.time+.012, b=end-Math.max(.04,n.duration*.12), raw=curve.filter(p=>p[0]>=a&&p[0]<=b), plain=[{t:n.time,end,f:Math.round(n.value)}];
@@ -559,7 +567,7 @@ function setRange(a,b){ const o=solo(),L=o.steps.length; a=Math.max(0,Math.min(L
   if(a===o.a&&b===o.b) return; o.a=a;o.b=b; sel=0; if(!timer||o.i<a||o.i>b) o.i=a; mark(true); save(); }
 function moveGroup(a){ const o=solo(),n=size(o),L=o.steps.length; a=Math.max(0,Math.min(L-n,a)); setRange(a,a+n-1); }
 function step(d){ stop(); const o=solo(); o.i=d>0?nextIndex(o):o.i>o.a?o.i-1:o.b; sel=0; mark(); drawFix(o); save(); audio();
-  if(realOn(o)){ recStop(ac.currentTime); recSlice(o,o.i,ac.currentTime+.03,2.5); } else sing(o,o.i,ac.currentTime+.02,1.2); }
+  if(realOn(o)){ recStop(ac.currentTime); recSlice(o,o.i,ac.currentTime+.03,2.5); } else { sing(o,o.i,ac.currentTime+.02,1.2); if(both(o)&&o.bpm){ const V=altView(o),u=V.T[V.i]-recT(o,o.i); if(u>-nearT(o)-.001&&u<o.steps[o.i].d*60/o.bpm) singAlt(o,V.i,ac.currentTime+.02,1.2); } } }
 function setTempo(v){ const o=solo(); o.tempo=Math.max(15,Math.min(+$('tempo').max,v)); showTempo(o); save(); }
 
 /* ---------- sound: recorded guitar notes through a small amp ---------- */
@@ -646,6 +654,39 @@ function sing(o,i,t,len){
     live.push(v);
   }
 }
+/* ---------- a solo with its chords: two parts of one piece, on the same clock ---------- */
+/* o.steps is the part the strip and the loop follow (o.kind: 'solo' or 'comp'), o.alt the other part, o.part what is heard: 'solo', 'comp' or 'both' */
+const both=o=>!!o.alt&&o.part==='both';
+const stepT=(steps,i,bpm)=>{ let j=i,add=0; while(j>0&&steps[j].t===undefined){j--;add+=steps[j].d} return (steps[j].t||0)+add*60/bpm; };   /* where a step is in the recording, in seconds */
+/* the other part over the same stretch of the piece: its steps a to b, and i the last one struck by the note shown. T: the time of each of its steps */
+/* the two were played in two takes: a chord a hair before the first note of the loop belongs to the loop (up to a fifth of a beat) */
+const nearT=o=>Math.min(.12,12/o.bpm);
+function altView(o){ const g=nearT(o), A=o.alt.steps, T=A.map((_,j)=>stepT(A,j,o.bpm)), t0=recT(o,o.a), t1=recT(o,o.b)+o.steps[o.b].d*60/o.bpm, tc=recT(o,o.i), L=A.length-1;
+  let a=T.findIndex(t=>t>=t0-g); if(a<0) a=L; else if(T[a]>=t1-g&&a>0) a--;     /* nothing struck in there: the one still ringing */
+  let b=a; while(b<L&&T[b+1]<t1-g) b++; let i=a; while(i<b&&T[i+1]<=tc+g) i++;
+  return {steps:A,T,a,b,i}; }
+/* its notes ring on their own six strings: they do not cut the notes of the first part */
+let live2=[], altI=-1;
+function singAlt(o,j,t,len){ const keep=live; live=live2; try{ sing({steps:o.alt.steps,tuning:o.tuning},j,t,len) } finally { live2=live; live=keep } }
+function hushAlt(t){ if(!live2.length) return; const keep=live; live=live2; hush(t,true); live2=live; live=keep; }
+/* the notes of the other part struck during step k of the loop, which starts at time t: shown on the second fretboard, and played when both are heard */
+function altLine(o,k,t,spb,sound){ const V=altView(o), u0=recT(o,k), u1=k<o.b?recT(o,k+1):u0+dur(o,k)*60/o.bpm, f=o.bpm/60*spb;
+  for(let j=V.a;j<=V.b;j++){ const u=V.T[j]; if(u>=u1||u<u0&&k>o.a) continue;
+    const at=t+Math.max(0,u-u0)*f; if(sound) singAlt(o,j,at,Math.min(4,V.steps[j].d)*spb);
+    const v=setTimeout(()=>{ vis.delete(v); altI=j; if(solo()===o&&o.alt) drawAlt(o) },Math.max(0,(at-ac.currentTime)*1000)); vis.add(v); } }
+function drawAlt(o){ const V=altView(o); if(timer&&S.timing==='tab'&&altI>=V.a&&altI<=V.b) V.i=altI; neckInto('neck2',o,V,false); }
+/* the switch. The strip follows the chords only when they play alone, the solo otherwise; the loop stays on the same stretch of the piece */
+function setPart(p){ const o=solo(); if(!o.alt||o.part===p) return; const was=!!timer; stop(); const lead=p==='comp'?'comp':'solo';
+  if(o.kind!==lead){ const V=altView(o), A=o.alt, w=A.was&&A.was.to[0]===o.a&&A.was.to[1]===o.b?A.was:V;      /* loop untouched since the last switch: back to the very notes it came from */
+    o.alt={steps:o.steps,rec:o.rec,kind:o.kind,was:{a:o.a,b:o.b,i:o.i,to:[V.a,V.b]}};
+    o.steps=A.steps; o.rec=A.rec; o.kind=A.kind; o.a=w.a; o.b=w.b; o.i=Math.max(w.a,Math.min(w.b,w.i)); views.delete(o.id); }
+  o.part=p; sel=0; fixing=false; altI=-1; draw(); save(); if(was) play(); }
+const KIND={solo:'Solo',comp:'Chords'};
+function showParts(o){ const two=!!o.alt; $('parts').hidden=$('nk2').hidden=$('cap1').hidden=!two; $('necks').classList.toggle('swap',two&&o.kind==='comp'); if(!two){ $('neck2').innerHTML=''; return }
+  for(const b of $('parts').querySelectorAll('button')) b.setAttribute('aria-pressed',b.dataset.part===o.part);
+  $('cap1').innerHTML=`${KIND[o.kind]}<span class="soft">the strip and the loop follow this one</span>`;
+  $('cap2').innerHTML=`${KIND[o.alt.kind]}<span class="soft">${o.part==='both'?'playing along':'shown only, not played'}</span>`; }
+
 /* a soft wooden click */
 function tock(t,first){ const c=ac.createOscillator(),g=ac.createGain(); c.frequency.setValueAtTime(first?1250:900,t); c.frequency.exponentialRampToValueAtTime(first?850:620,t+.03); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.22,t+.002); g.gain.exponentialRampToValueAtTime(.001,t+.06); c.connect(g);g.connect(amp().vol);c.start(t);c.stop(t+.07); }
 
@@ -845,22 +886,35 @@ function dropRec(piece){ recs.delete(piece); recWait.delete(piece); dbDo('sound'
 
 /* playing it: the loop is slowed down as one piece of sound, started on the same clock as the click */
 let rv=[], slow=null;
-const realOn=o=>S.snd&&S.real&&!!o.bpm&&recs.has(o.rec);
+const realOn=o=>S.snd&&S.real&&!!o.bpm&&recs.has(o.rec)&&(!both(o)||recs.has(o.alt.rec));      /* both parts: only when both recordings are here */
 const toBuf=(x,rate)=>{ const b=ac.createBuffer(1,x.length,rate); b.copyToChannel(x,0); return b; };
-function recT(o,i){ let j=i,add=0; while(j>0&&o.steps[j].t===undefined){j--;add+=o.steps[j].d} return (o.steps[j].t||0)+add*60/o.bpm; }   /* where a step is in the recording, in seconds */
+function recT(o,i){ return stepT(o.steps,i,o.bpm) }   /* where a step is in the recording, in seconds */
 function recStop(t){ for(const v of rv){ try{ v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0,t,.008); v.src.stop(t+.08); }catch(e){} } rv=[]; }
 function recVoice(buf,t,from,len,key){ const now=ac.currentTime; if(t<now){from+=now-t;len-=now-t;t=now} if(len<=.01) return;
   const src=ac.createBufferSource(),g=ac.createGain(),v={src,g,key}; src.buffer=buf; src.connect(g); g.connect(amp().input);
   g.gain.setValueAtTime(REC_GAIN,t); g.gain.setValueAtTime(REC_GAIN,t+Math.max(0,len-.03)); g.gain.linearRampToValueAtTime(0,t+len);
   src.start(t,from,len); rv.push(v); src.onended=()=>{rv=rv.filter(x=>x!==v)}; }
 /* one step as it was played, at its own speed */
-function recSlice(o,i,t,max){ const R=recs.get(o.rec),lead=.02,from=Math.max(0,recT(o,i)-lead); if(R.ac!==ac){R.ac=ac;R.ab=toBuf(R.x,R.rate)}
+function recSlice(o,i,t,max){ const R=recSrc(o),lead=.02,from=Math.max(0,recT(o,i)-lead); if(R.ac!==ac){R.ac=ac;R.ab=toBuf(R.x,R.rate)}
   recVoice(R.ab,t-lead,from,Math.min(max,Math.max(.08,o.steps[i].d*60/o.bpm))+lead); }
+/* the sound to play: the recording of the part, or the two recordings laid over each other when both are heard */
+let mix=null;
+function recSrc(o){ const R=recs.get(o.rec); if(!both(o)) return R; const B=recs.get(o.alt.rec); if(B.rate!==R.rate) return R;
+  if(!mix||mix.a!==R||mix.b!==B){ const n=Math.max(R.x.length,B.x.length),x=new Float32Array(n); let pk=0; for(let i=0;i<n;i++){ const v=x[i]=(R.x[i]||0)+(B.x[i]||0); if(v>pk) pk=v; else if(-v>pk) pk=-v; }
+    if(pk>.95){ const g=.95/pk; for(let i=0;i<n;i++) x[i]*=g; }        /* each part as loud as when it plays alone, turned down only as far as the loudest moment needs */
+    mix={rate:R.rate,x,a:R,b:B}; }
+  return mix; }
 /* steps k to the end of the loop, at the practice tempo */
-function slowed(o,k){ const R=recs.get(o.rec),spb=60/o.tempo,marks=[]; let out=0; for(let i=k;i<=o.b;i++){ marks.push([recT(o,i),out]); out+=dur(o,i)*spb }
+function slowed(o,k){ const R=recSrc(o),spb=60/o.tempo,marks=[]; let out=0; for(let i=k;i<=o.b;i++){ marks.push([recT(o,i),out]); out+=dur(o,i)*spb }
   const key=loopKey(o)+'|'+k; if(slow&&slow.key===key&&slow.ac===ac) return slow;
-  const s=stretch(R.x,R.rate,marks,[recT(o,o.b)+dur(o,o.b)*60/o.bpm,out]); return slow={key,ac,lead:s.lead,buf:toBuf(s.y,R.rate)}; }
-const loopKey=o=>{ let s=0; for(let i=o.a;i<=o.b;i++) s+=dur(o,i); return [o.id,o.rec,o.a,o.b,o.tempo,s.toFixed(3)].join() };
+  const end=[recT(o,o.b)+dur(o,o.b)*60/o.bpm,out];
+  if(both(o)){ const V=altView(o), own=marks.slice(); let j=0;      /* the picks of the other part are kept as they are too */
+    for(let q=V.a;q<=V.b;q++){ const u=V.T[q]; if(u<own[0][0]-.01){ if(k===o.a&&own[0][0]-u<=nearT(o)+.001) marks.push([u,(u-own[0][0])*o.bpm/o.tempo]); continue }     /* struck just before the loop: its attack is kept */
+      if(u<=own[0][0]+.01||u>=end[0]-.01) continue; while(j<own.length-1&&own[j+1][0]<=u) j++;
+      const m=own[j],nx=own[j+1]||end; if(u-m[0]<.01||nx[0]-u<.01) continue; marks.push([u,m[1]+(u-m[0])*(nx[1]-m[1])/(nx[0]-m[0])]); }
+    marks.sort((x,y)=>x[0]-y[0]); }
+  const s=stretch(R.x,R.rate,marks,end); return slow={key,ac,lead:s.lead-marks[0][1],buf:toBuf(s.y,R.rate)}; }      /* lead: seconds of sound before the first note of the loop */
+const loopKey=o=>{ let s=0; for(let i=o.a;i<=o.b;i++) s+=dur(o,i); return [o.id,o.rec,both(o)?o.alt.rec:'',o.a,o.b,o.tempo,s.toFixed(3)].join() };
 function recLoop(o,k,t){ const key=loopKey(o);
   if(k!==o.a&&rv.some(v=>v.key===key)) return;        /* its sound is already running */
   const m=slowed(o,k); recStop(Math.max(ac.currentTime,t-.012)); recVoice(m.buf,t-m.lead,0,m.buf.duration,key); }
@@ -898,23 +952,37 @@ async function pickPiece(b){ const g=lib&&lib.get(b.dataset.f); if(!g) return; p
   $('plist').querySelectorAll('.on').forEach(x=>{x.classList.remove('on');x.removeAttribute('aria-selected')}); b.classList.add('on'); b.setAttribute('aria-selected','true');
   try{ readFile(await g()) }catch(err){ say('That file could not be opened. Connect the folder again.',true) } }
 async function pickFolder(){
-  if(!lib&&libH&&await openLib(true)){ showLib(); return }
-  if(window.showDirectoryPicker) try{ const h=await showDirectoryPicker({id:'recordings',mode:'read'}); say('Looking into the folder…'); lib=await scanDir(h); libH=h; dbDo('kv','readwrite',s=>s.put(h,'folder')); say(''); showLib(); foundSound(); return }
+  if(!lib&&libH&&await openLib(true)){ showLib(); foundSound().then(findTwin); return }
+  if(window.showDirectoryPicker) try{ const h=await showDirectoryPicker({id:'recordings',mode:'read'}); say('Looking into the folder…'); lib=await scanDir(h); libH=h; dbDo('kv','readwrite',s=>s.put(h,'folder')); say(''); showLib(); foundSound().then(findTwin); return }
     catch(e){ if(e.name==='AbortError') return }
   $('dir').click(); }
 /* the sound of the piece in the Load box: from the folder, or a file chosen by hand */
 async function foundSound(w){ const p=src; if(!p||!p.rec) return; if(!w&&!heard) w=await libSound(p.rec); if(src!==p) return; if(w) heard={piece:p.rec,w};
   $('wavBox').hidden=!!heard; $('wavL').textContent=`Its recording, to hear the real guitar (optional): ${p.rec}_hex_cln.wav or ${p.rec}_hex.wav`; count(); }
+/* the other half of a GuitarSet piece: the chords played under a solo, or the solo played over the chords. Found in the connected folder */
+const twinOf=piece=>/_solo$/.test(piece)?piece.slice(0,-5)+'_comp':/_comp$/.test(piece)?piece.slice(0,-5)+'_solo':null;
+const pairOn=()=>!!(src&&src.twin&&$('pair').checked&&!$('pair').disabled);
+function pairName(){ const f=src&&src.file; if(!f) return; const v=$('name').value; if(v===jamsName(f)||v===jamsName(f,true)) $('name').value=jamsName(f,pairOn()); }
+async function findTwin(){ const p=src, box=$('pairBox'), tw=p&&p.rec&&p.kind?twinOf(p.rec):null; if(!tw){ box.hidden=true; return }
+  const other=p.kind==='solo'?'chords':'solo', g=lib&&lib.get(tw+'.jams'); box.hidden=false; $('pair').disabled=!g; $('pair').checked=!!g&&S.pair!==false;
+  $('pairT').textContent=g?`Load its ${other} with it: two fretboards, and a switch to play the solo, the chords or both`:lib?`Its ${other} (${tw}.jams) ${other==='solo'?'is':'are'} not in the connected folder`:`Its ${other} can be loaded with it, on a second fretboard: connect the folder of recordings first`;
+  if(g&&!p.twin) try{ const q=fromJams(JSON.parse(await (await g()).text())); if(src!==p) return; if(!q.steps.length) throw 0;
+      q.rec=tw; q.kind=p.kind==='solo'?'comp':'solo'; p.twin=q; pairName(); count(); q.w=await libSound(tw); if(src!==p) return; }
+    catch(e){ if(src!==p) return; $('pair').disabled=true; $('pair').checked=false; $('pairT').textContent=`Its ${other} could not be read`; }
+  pairName(); count(); }
 async function readWavFile(f,piece){ const m=/^(\d+_[A-Za-z]+\d+-\d+-[A-G][#b]?_(?:solo|comp))/.exec(f.name);
   if(m&&m[1]!==piece) throw new Error('other'); return readWav(await f.arrayBuffer()); }
 const wavWhy=(e,piece)=>e.message==='other'?`That is the recording of another piece. This one is ${piece}.`:'This sound file could not be read. It should be a .wav file.';
 /* on the main page: the tick, or the button that fetches the sound of a piece loaded without it */
-function showReal(o){ const has=recs.has(o.rec); $('realL').hidden=!has; $('real').checked=S.real; $('recAdd').hidden=!o.rec||!o.bpm||has;
-  if(o.rec&&!has) loadRec(o.rec).then(w=>{ if(w&&solo()===o) showReal(o) }); }
+const recMiss=o=>o.bpm?[o.rec,o.alt&&o.alt.rec].filter(p=>p&&!recs.has(p)):[];       /* the recordings a piece could play and that are not here */
+function showReal(o){ const has=recs.has(o.rec)&&(!both(o)||recs.has(o.alt.rec)), miss=recMiss(o); $('realL').hidden=!has; $('real').checked=S.real; $('recAdd').hidden=!miss.length;
+  $('recAdd').textContent=o.alt&&miss.length?(miss.length>1?'Add the real recordings':`Add the real recording of the ${KIND[miss[0]===o.rec?o.kind:o.alt.kind].toLowerCase()}`):'Add the real recording';
+  for(const p of miss) loadRec(p).then(w=>{ if(w&&solo()===o) showReal(o) }); }
 function recSay(t,bad){ $('recNote').textContent=t; $('recNote').hidden=!t; $('recNote').className='small '+(bad?'bad':'soft'); }
-async function addRec(){ const o=solo(); recSay('Looking for the recording…'); await openLib(true); const w=await libSound(o.rec);
-  if(w){ await keepRec(o.rec,w); recSay(''); showReal(o); return }
-  recSay(`Choose its recording: ${o.rec}_hex_cln.wav (folder audio_hex-pickup_debleeded) or ${o.rec}_hex.wav (folder audio_hex-pickup_original).`); $('wav2').click(); }
+async function addRec(){ const o=solo(); recSay('Looking for the recording…'); await openLib(true);
+  for(const p of recMiss(o)){ const w=await libSound(p); if(w) await keepRec(p,w); }
+  const p=recMiss(o)[0]; showReal(o); if(!p){ recSay(''); return }
+  recSay(`Choose its recording: ${p}_hex_cln.wav (folder audio_hex-pickup_debleeded) or ${p}_hex.wav (folder audio_hex-pickup_original).`); $('wav2').click(); }
 
 /* ---------- the loop: notes are queued a little ahead on the audio clock ---------- */
 let timer=0, nextT=0, k=0, pos=0, vis=new Set();
@@ -925,8 +993,9 @@ function tick(){
     if(k<o.a||k>o.b){k=o.a;pos=0}
     const spb=60/o.tempo,i=k,end=k===o.b; let d=dur(o,k); const len=d*spb;
     if(end) d=Math.ceil(pos+d-1e-3)-pos+S.rest;          /* finish on a whole beat so the click stays even */
-    if(realOn(o)){ if(live.length) hush(nextT,true); if(S.timing==='even'){ if(rv.some(v=>v.key)) recStop(nextT); recSlice(o,k,nextT,len) } else recLoop(o,k,nextT); }
+    if(realOn(o)){ if(live.length) hush(nextT,true); hushAlt(nextT); if(S.timing==='even'){ if(rv.some(v=>v.key)) recStop(nextT); recSlice(o,k,nextT,len) } else recLoop(o,k,nextT); }
     else { if(rv.length) recStop(nextT); sing(o,k,nextT,len); }
+    if(o.alt&&o.bpm&&S.timing==='tab') altLine(o,k,nextT,spb,both(o)&&!realOn(o));
     if(S.click) for(let b=Math.ceil(pos-1e-3);b<pos+d-1e-3;b++) tock(nextT+(b-pos)*spb,b===0);
     if(!pos){ bar0=barBeat(o); bassCh=chordsOf(o) } beat(pos,d,nextT,spb); bassLine(pos,d,nextT,spb);
     const v=setTimeout(()=>{vis.delete(v);if(i<o.a||i>o.b)return;o.i=i;mark()},Math.max(0,(nextT-now)*1000)); vis.add(v);
@@ -935,11 +1004,11 @@ function tick(){
 }
 let waiting=false;
 async function play(){ if(timer){stop();return} if(waiting) return; audio();
-  { const o=solo(); if(S.snd&&S.real&&o.rec&&!recs.has(o.rec)){ waiting=true; await loadRec(o.rec); waiting=false; } }
+  { const o=solo(),need=[o.rec,both(o)&&o.alt.rec].filter(p=>p&&!recs.has(p)); if(S.snd&&S.real&&need.length){ waiting=true; await Promise.all(need.map(loadRec)); waiting=false; } }
   if(S.snd&&!realOn(solo())&&!bank.get(TONES[S.tone].set)?.done){ waiting=true; $('play').textContent='Loading sound…'; await Promise.race([loadTone(),new Promise(r=>setTimeout(r,8000))]); waiting=false; }
   if(S.beat!=='off') loadKit(); drumsUp(); if(S.bass!=='off') loadBass(); bassUp();
-  fixing=false; roam=false; const o=solo(); drawFix(o); if(realOn(o)&&S.timing!=='even') slowed(o,o.a); k=o.a;pos=0;nextT=ac.currentTime+.12; timer=setInterval(tick,25); $('play').textContent='Stop'; }
-function stop(){ if(!timer) return; clearInterval(timer);timer=0; vis.forEach(clearTimeout);vis.clear(); hush(ac.currentTime,true); recStop(ac.currentTime); drumsOff(); bassOff(); $('play').textContent='Play loop'; save(); }
+  fixing=false; roam=false; const o=solo(); drawFix(o); if(realOn(o)&&S.timing!=='even') slowed(o,o.a); altI=-1; k=o.a;pos=0;nextT=ac.currentTime+.12; timer=setInterval(tick,25); $('play').textContent='Stop'; }
+function stop(){ if(!timer) return; clearInterval(timer);timer=0; vis.forEach(clearTimeout);vis.clear(); hush(ac.currentTime,true); hushAlt(ac.currentTime); recStop(ac.currentTime); drumsOff(); bassOff(); $('play').textContent='Play loop'; save(); }
 
 /* ---------- words ---------- */
 const where=n=>n.f?`${ORD[n.s]} string, fret ${n.f}`:`${ORD[n.s]} string, open`;
@@ -961,14 +1030,16 @@ function how(n){
 /* ---------- drawing ---------- */
 const INLAY=[3,5,7,9,15,17,19,21];
 let geo;
-function drawNeck(o){
-  const W=Math.max(300,$('neck').clientWidth),N=o.tuning.length,sh=W<600?36:44,top=26,H=top*2+sh*(N-1)+26,pad=46;
-  const frets=(a,b)=>o.steps.slice(a,b+1).flatMap(s=>s.n.map(n=>n.f)).filter(f=>f>0);
-  let fr=frets(o.a,o.b); if(Math.max(...fr)-Math.min(...fr)+3>W/34){const c=o.a+Math.floor((o.i-o.a)/4)*4;fr=frets(c,Math.min(o.b,c+4))}
+function drawNeck(o){ neckInto('neck',o,o,true); if(o.alt) drawAlt(o); }
+/* one fretboard: P is the part to show (its steps, the loop a to b and the note i). main: the one that can be clicked to fix a note */
+function neckInto(id,o,P,main){
+  const W=Math.max(300,$(id).clientWidth),N=o.tuning.length,sh=o.alt?(W<600?30:34):W<600?36:44,top=26,H=top*2+sh*(N-1)+26,pad=46;
+  const frets=(a,b)=>P.steps.slice(a,b+1).flatMap(s=>s.n.map(n=>n.f)).filter(f=>f>0);
+  let fr=frets(P.a,P.b); if(Math.max(...fr)-Math.min(...fr)+3>W/34){const c=P.a+Math.floor((P.i-P.a)/4)*4;fr=frets(c,Math.min(P.b,c+4))} if(!fr.length) fr=[2];
   let lo=Math.max(1,Math.min(...fr,24)-1),hi=Math.max(...fr,1)+1; const want=W<600?6:Math.min(13,Math.floor(W/88));
   while(hi-lo+1<want){ if(lo>1) lo--; if(hi-lo+1<want) hi++; }
   const w=(W-pad-6)/(hi-lo+1),X=x=>S.nutR?W-x:x,Y=s=>top+(S.lowTop?N-s:s-1)*sh,FX=f=>X(f<=0?pad/2:pad+(f-lo+.5)*w);
-  geo={W,H,lo,hi,w,pad,sh,top,N};
+  if(main) geo={W,H,lo,hi,w,pad,sh,top,N};
   let g=`<rect width="${W}" height="${H-26}" fill="var(--wood)"/>`;
   const mid=top+sh*(N-1)/2;
   for(let f=lo;f<=hi;f++){
@@ -976,13 +1047,13 @@ function drawNeck(o){
     if(f===12||f===24) g+=`<circle cx="${FX(f)}" cy="${mid-sh}" r="7" fill="var(--pearl)"/><circle cx="${FX(f)}" cy="${mid+sh}" r="7" fill="var(--pearl)"/>`;
   }
   for(let f=lo-1;f<=hi;f++){const x=X(pad+(f-lo+1)*w);g+=`<line x1="${x}" x2="${x}" y1="0" y2="${H-26}" stroke="${f===0?'var(--string)':'var(--wire)'}" stroke-width="${f===0?7:2.5}"/>`}
-  const cur=o.steps[o.i],nx=o.steps[nextIndex(o)],hot=new Set(cur.n.map(n=>n.f));
+  const cur=P.steps[P.i],nx=P.steps[P.i<P.b&&P.i>=P.a?P.i+1:P.a],hot=new Set(cur.n.map(n=>n.f));
   for(let s=1;s<=N;s++) g+=`<line x1="0" x2="${W}" y1="${Y(s)}" y2="${Y(s)}" stroke="var(--string)" stroke-width="${1+s*.45}"/><text x="${X(12)}" y="${Y(s)-6}" fill="var(--string)" font-size="14" text-anchor="middle" font-family="var(--display)">${s===1?nname(o.tuning[0]).toLowerCase():nname(o.tuning[s-1])}</text>`;
   for(let f=lo;f<=hi;f++) g+=`<text x="${FX(f)}" y="${H-5}" text-anchor="middle" font-family="var(--display)" font-size="${hot.has(f)?21:17}" font-weight="600" fill="${hot.has(f)?'var(--ink)':'var(--soft)'}">${f}</text>`;
   const r=Math.min(sh*.46,w*.4,20),vis=n=>n.f===0||n.f>=lo&&n.f<=hi;
   const lab=n=>S.dot==='fret'?n.f:S.dot==='name'?nname(o.tuning[n.s-1]+n.f):n.f?n.fg:'0';
   const seen=new Set([...cur.n,...nx.n].map(n=>n.s+'-'+n.f));
-  for(const s of o.steps.slice(o.a,o.b+1)) for(const n of s.n){const q=n.s+'-'+n.f; if(!seen.has(q)&&vis(n)){seen.add(q);g+=`<circle cx="${FX(n.f)}" cy="${Y(n.s)}" r="${r*.7}" fill="var(--string)"/><text x="${FX(n.f)}" y="${Y(n.s)+5}" text-anchor="middle" font-size="14" font-weight="600" font-family="var(--display)" fill="var(--wood)">${lab(n)}</text>`}}
+  for(const s of P.steps.slice(P.a,P.b+1)) for(const n of s.n){const q=n.s+'-'+n.f; if(!seen.has(q)&&vis(n)){seen.add(q);g+=`<circle cx="${FX(n.f)}" cy="${Y(n.s)}" r="${r*.7}" fill="var(--string)"/><text x="${FX(n.f)}" y="${Y(n.s)+5}" text-anchor="middle" font-size="14" font-weight="600" font-family="var(--display)" fill="var(--wood)">${lab(n)}</text>`}}
   if(nx!==cur&&cur.n.length===1&&nx.n.length===1&&vis(nx.n[0])) g+=`<line x1="${FX(cur.n[0].f)}" y1="${Y(cur.n[0].s)}" x2="${FX(nx.n[0].f)}" y2="${Y(nx.n[0].s)}" stroke="var(--neck-next)" stroke-width="2" stroke-dasharray="3 6"/>`;
   if(nx!==cur) for(const n of nx.n) if(vis(n)){
     const same=cur.n.some(c=>c.s===n.s&&c.f===n.f);
@@ -991,8 +1062,9 @@ function drawNeck(o){
   cur.n.forEach((n,k)=>{ const x=FX(n.f),y=Y(n.s);
     if(n.bend){ const dir=(n.s<=3?1:-1)*(S.lowTop?-1:1),y2=y+dir*sh*1.05,sx=x+r+9;
       g+=`<path d="M${x+r-2} ${y} Q${sx+4} ${y} ${sx+4} ${y2}" fill="none" stroke="var(--now)" stroke-width="3.5"/><path d="M${sx-2} ${y2} l6 ${dir*9} l6 ${-dir*9} z" fill="var(--now)"/>`; }
-    g+=`<circle cx="${x}" cy="${y}" r="${r}" fill="var(--now)" ${fixing&&k===sel?'stroke="var(--neck-next)" stroke-width="4"':''}/><text x="${x}" y="${y+7}" text-anchor="middle" font-size="21" font-weight="600" font-family="var(--display)" fill="var(--now-ink)">${lab(n)}</text>`; });
-  $('neck').innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Fretboard, frets ${lo} to ${hi}. Play ${esc(cur.n.map(where).join(' and '))}">${g}</svg>`;
+    g+=`<circle cx="${x}" cy="${y}" r="${r}" fill="var(--now)" ${main&&fixing&&k===sel?'stroke="var(--neck-next)" stroke-width="4"':''}/><text x="${x}" y="${y+7}" text-anchor="middle" font-size="21" font-weight="600" font-family="var(--display)" fill="var(--now-ink)">${lab(n)}</text>`; });
+  $(id).innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${main?'Fretboard':'Second fretboard'}, frets ${lo} to ${hi}. ${main?'Play':'With it:'} ${esc(cur.n.map(where).join(' and '))}">${g}</svg>`;
+  if(!main) return;
   $('neck').className=fixing?'fixing':'';
   const mw=W/24; let q=`<rect y="3" width="${W}" height="8" rx="2" fill="var(--line)"/><rect x="${S.nutR?W-hi*mw:(lo-1)*mw}" y="0" width="${(hi-lo+1)*mw}" height="14" rx="3" fill="var(--next)"/>`;
   for(const f of [...INLAY,12]) q+=`<circle cx="${X((f-.5)*mw)}" cy="7" r="2.2" fill="var(--bg)"/>`;
@@ -1080,7 +1152,7 @@ function mark(moved){
 function draw(){
   const o=solo(); $('title').textContent=o.name;
   $('solo').innerHTML=S.solos.map(x=>`<option value="${x.id}"${x===o?' selected':''}>${esc(x.name)}</option>`).join('');
-  drawTab(o); mark(true); drawFix(o); showTempo(o);
+  showParts(o); drawTab(o); mark(true); drawFix(o); showTempo(o);
   $('viewNote').textContent=`Thick string at the ${S.lowTop?'top':'bottom'}, headstock on the ${S.nutR?'right':'left'}`;
   $('dot').value=S.dot; $('timing').value=S.timing; $('rest').value=S.rest; $('click').checked=S.click; $('snd').checked=S.snd; $('tone').value=S.tone; $('vol').value=S.vol; $('beat').value=S.beat; $('dvol').value=S.dvol; $('bass').value=S.bass; $('bvol').value=S.bvol;
   showReal(o); recSay('');
@@ -1117,16 +1189,16 @@ $('neck').addEventListener('click',e=>{ if(!fixing) return; const r=$('neck').fi
 let src=null, score=null;
 function say(t,bad){$('report').textContent=t;$('report').className=bad?'bad':''}
 function showSource(p){
-  src=p; heard=null; $('wavBox').hidden=true; $('wav1').value=''; const ok=p&&p.steps.length; $('pick').hidden=!ok; $('ok').disabled=!ok; if(!ok) return;
+  src=p; heard=null; $('wavBox').hidden=$('pairBox').hidden=true; $('wav1').value=''; const ok=p&&p.steps.length; $('pick').hidden=!ok; $('ok').disabled=!ok; if(!ok) return;
   $('trackL').hidden=!score; $('secL').hidden=!p.sections.length;
   $('sec').innerHTML='<option value="">Choose</option>'+p.sections.map((s,k)=>`<option value="${k}">${esc(s.name)} (bar ${s.bar})</option>`).join('');
   $('from').max=$('to').max=p.bars; $('from').value=1; $('to').value=p.bars;
   const k=p.sections.findIndex(s=>/solo/i.test(s.name)); if(k>=0){$('sec').value=k;pickSection()} else count();
 }
 function pickSection(){ const k=$('sec').value; if(k!==''){ const s=src.sections[+k],n=src.sections[+k+1]; $('from').value=s.bar; $('to').value=Math.max(s.bar,n?n.bar-1:src.bars); } count(); }
-const chosen=()=>src.steps.filter(s=>s.bar>=+$('from').value&&s.bar<=+$('to').value);
+const inBars=s=>s.bar>=+$('from').value&&s.bar<=+$('to').value, chosen=()=>src.steps.filter(inBars);
 function count(){ const c=chosen().length,x=src.stat; $('ok').disabled=!c;
-  say(c?`Found ${c} notes in bars ${$('from').value} to ${$('to').value}.`+(x.muted?` Left out ${x.muted} muted (x) notes.`:'')+(x.odd?` Skipped ${x.odd} rows that don't have six lines.`:'')+(x.off?.length?` Check the timing of bar ${x.off.join(', ')}: the note lengths there don't add up.`:'')+(x.loose?` ${x.loose} marks could not be read.`:'')+(x.live?` A real performance${src.bpm?' at '+src.bpm+' bpm':''}: the timing is the player's own.`+(x.legato?` Hammer-ons, pull-offs, slides and bends (${x.legato} here) are read from the pitch of the notes: check them by ear.`:''):'')+(src.rec?(heard?' Its recording is here: Play loop will play the real guitar.':' No recording with it yet: the app\'s own guitar will play it.'):''):'No notes in those bars. Widen the bar range.',!c); }
+  say(c?`Found ${c} notes in bars ${$('from').value} to ${$('to').value}.`+(x.muted?` Left out ${x.muted} muted (x) notes.`:'')+(x.odd?` Skipped ${x.odd} rows that don't have six lines.`:'')+(x.off?.length?` Check the timing of bar ${x.off.join(', ')}: the note lengths there don't add up.`:'')+(x.loose?` ${x.loose} marks could not be read.`:'')+(x.live?` A real performance${src.bpm?' at '+src.bpm+' bpm':''}: the timing is the player's own.`+(x.legato?` Hammer-ons, pull-offs, slides and bends (${x.legato} here) are read from the pitch of the notes: check them by ear.`:''):'')+(src.rec?(heard?' Its recording is here: Play loop will play the real guitar.':' No recording with it yet: the app\'s own guitar will play it.'):'')+(pairOn()?` Its ${src.twin.kind==='comp'?'chords come':'solo comes'} with it: ${src.twin.steps.filter(inBars).length} notes${src.twin.w?'':', without their recording'}.`:''):'No notes in those bars. Widen the bar range.',!c); }
 function readText(){ score=null; const t=$('text').value; if(!t.trim()){showSource(null);say('');return}
   const p=parseText(t); showSource(p); if(!p.steps.length) say(p.stat.odd?'These rows don\'t have six lines each. Copy all six strings, from e down to E.':'No tab found in this text. It should have six lines of dashes and fret numbers.',true); }
 async function readFile(f){
@@ -1136,7 +1208,7 @@ async function readFile(f){
   if(/\.(jams|json)$/i.test(f.name)){
     try{ const p=fromJams(JSON.parse(await f.text())); score=null;
       if(!p.steps.length){showSource(null);say('No guitar notes found in this file. It needs a list of notes for each of the six strings, as the GuitarSet recordings have.',true);return}
-      $('name').value=jamsName(f.name); showSource(p); p.rec=pieceOf(f.name); await foundSound();
+      p.file=f.name; p.kind=(jamsParts(f.name)||{}).kind; $('name').value=jamsName(f.name); showSource(p); p.rec=pieceOf(f.name); await foundSound(); await findTwin();
     }catch(e){ score=null; showSource(null); console.error(e); say('This file could not be read.',true); }
     return;
   }
@@ -1162,7 +1234,13 @@ $('file').addEventListener('change',e=>{if(e.target.files[0]) readFile(e.target.
 $('track').onchange=()=>showSource(fromScore(score,+$('track').value));
 $('sec').onchange=pickSection; $('from').oninput=$('to').oninput=count;
 $('form').addEventListener('submit',e=>{e.preventDefault(); if(!src||!chosen().length) return;
-  const o=makeSolo($('name').value.trim()||'My solo',{steps:chosen(),tuning:src.tuning,bpm:src.bpm}); if(src.rec){ o.rec=src.rec; if(heard&&heard.piece===src.rec) keepRec(o.rec,heard.w); } S.solos.push(o); S.cur=o.id; fixing=false;
+  const name=$('name').value.trim()||'My solo', mine={steps:chosen(),rec:src.rec,kind:src.kind,w:heard&&heard.piece===src.rec?heard.w:null}; let o;
+  const tw=pairOn()?{steps:src.twin.steps.filter(inBars),rec:src.twin.rec,kind:src.twin.kind,w:src.twin.w}:null;       /* its sound may still be on its way: "Add the real recording" fetches it later */
+  if(tw&&tw.steps.length){ const [L,A]=mine.kind==='solo'?[mine,tw]:[tw,mine];       /* the solo leads; the chords are the other part */
+    o=makeSolo(name,{steps:L.steps,tuning:src.tuning,bpm:src.bpm}); o.rec=L.rec; o.kind=L.kind; const as=JSON.parse(JSON.stringify(A.steps)); setFingers(as); o.alt={steps:as,rec:A.rec,kind:A.kind}; o.part='both';
+    for(const x of [L,A]) if(x.w) keepRec(x.rec,x.w); }
+  else { o=makeSolo(name,{steps:mine.steps,tuning:src.tuning,bpm:src.bpm}); if(src.rec){ o.rec=src.rec; if(mine.w) keepRec(o.rec,mine.w); } }
+  S.solos.push(o); S.cur=o.id; fixing=false;
   $('text').value='';$('file').value='';showSource(null);say('');$('dlg').close();draw();save(); });
 
 /* ---------- controls ---------- */
@@ -1172,15 +1250,17 @@ $('tempo').oninput=e=>setTempo(+e.target.value);
 $('less').onclick=()=>{const o=solo();setRange(o.a,o.b-1)}; $('more').onclick=()=>{const o=solo();o.b<o.steps.length-1?setRange(o.a,o.b+1):setRange(o.a-1,o.b)};
 $('prevG').onclick=()=>moveGroup(solo().a-size(solo())); $('nextG').onclick=()=>moveGroup(solo().b+1);
 $('ra').onchange=$('rb').onchange=e=>{ let a=(parseInt($('ra').value,10)||1)-1,b=(parseInt($('rb').value,10)||1)-1; if(a>b) e.target.id==='ra'?b=a:a=b; setRange(a,b); $('ra').value=solo().a+1;$('rb').value=solo().b+1 };
-$('real').onchange=e=>{ S.real=e.target.checked; if(timer){recStop(ac.currentTime);hush(ac.currentTime,true)} save() };
+$('real').onchange=e=>{ S.real=e.target.checked; if(timer){recStop(ac.currentTime);hush(ac.currentTime,true);hushAlt(ac.currentTime)} save() };
 $('recAdd').onclick=addRec;
-$('wav2').onchange=async e=>{ const f=e.target.files[0],o=solo(); e.target.value=''; if(!f) return; try{ await keepRec(o.rec,await readWavFile(f,o.rec)); recSay(''); showReal(o) }catch(err){ recSay(wavWhy(err,o.rec),true) } };
+$('wav2').onchange=async e=>{ const f=e.target.files[0],o=solo(),p=recMiss(o)[0]||o.rec; e.target.value=''; if(!f) return; try{ await keepRec(p,await readWavFile(f,p)); recSay(''); showReal(o); if(recMiss(o).length) addRec() }catch(err){ recSay(wavWhy(err,p),true) } };
 $('wav1').onchange=async e=>{ const f=e.target.files[0]; if(!f||!src||!src.rec) return; try{ await foundSound(await readWavFile(f,src.rec)) }catch(err){ say(wavWhy(err,src.rec),true) } };
 $('folder').onclick=pickFolder;
-$('dir').onchange=e=>{ const m=new Map(); for(const f of e.target.files) if(/\.(jams|wav)$/i.test(f.name)&&!m.has(f.name)) m.set(f.name,()=>Promise.resolve(f)); lib=m; libH=null; showLib(); foundSound() };
+$('dir').onchange=e=>{ const m=new Map(); for(const f of e.target.files) if(/\.(jams|wav)$/i.test(f.name)&&!m.has(f.name)) m.set(f.name,()=>Promise.resolve(f)); lib=m; libH=null; showLib(); foundSound().then(findTwin) };
 $('plist').onclick=e=>{ const b=e.target.closest('button[data-f]'); if(b) pickPiece(b) };
 $('pq').oninput=$('pstyle').onchange=$('pkind').onchange=listPieces;
 $('pq').onkeydown=e=>{ if(e.key!=='Enter') return; e.preventDefault(); const b=$('plist').querySelector('button[data-f]'); if(b) pickPiece(b) };      /* Enter takes the first piece listed, and never loads the box as it is */
+$('pair').onchange=e=>{ S.pair=e.target.checked; save(); pairName(); count() };
+$('parts').onclick=e=>{ const b=e.target.closest('button[data-part]'); if(b) setPart(b.dataset.part) };
 $('tone').onchange=e=>{S.tone=e.target.value;loadTone();save()};
 $('vol').oninput=e=>{S.vol=+e.target.value;if(rig)rig.vol.gain.setTargetAtTime(S.vol,rig.ac.currentTime,.02);save()};
 $('beat').onchange=e=>{S.beat=e.target.value;if(S.beat!=='off')loadKit();save()};
@@ -1194,7 +1274,7 @@ $('timing').onchange=e=>{S.timing=e.target.value;save();mark(true)}; $('rest').o
 $('flipS').onclick=()=>{S.lowTop=!S.lowTop;draw();save()}; $('flipN').onclick=()=>{S.nutR=!S.nutR;draw();save()};
 $('dot').onchange=e=>{S.dot=e.target.value;draw();save()};
 $('solo').onchange=e=>{stop();S.cur=e.target.value;askDel=false;fixing=false;sel=0;draw();save()};
-$('del').onclick=()=>{ if(!askDel){askDel=true;draw();return} stop(); askDel=false; const gone=solo(); S.solos=S.solos.filter(x=>x!==gone); if(gone.rec&&!S.solos.some(x=>x.rec===gone.rec)) dropRec(gone.rec); S.cur=S.solos[0].id; draw(); save(); };
+$('del').onclick=()=>{ if(!askDel){askDel=true;draw();return} stop(); askDel=false; const gone=solo(); S.solos=S.solos.filter(x=>x!==gone); for(const r of [gone.rec,gone.alt&&gone.alt.rec]) if(r&&!S.solos.some(x=>x.rec===r||x.alt&&x.alt.rec===r)) dropRec(r); S.cur=S.solos[0].id; draw(); save(); };
 
 /* range selector: drag an end to resize, the middle to move, an empty part to pick new notes; or drag across the tab with a mouse */
 let drag=null;
