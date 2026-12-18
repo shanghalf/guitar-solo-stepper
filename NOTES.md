@@ -16,24 +16,36 @@ Working, and checked in a browser:
 - range selector (bar, tab, group size, note numbers), looping, tempo, pause before repeating
 - changing the range while it plays
 - text tab and Guitar Pro import, using small samples made for the test
+- PDF import, with the Hotel California solo from GuitarMusicTheory.com (5 pages, 41 bars): every bar adds up to 4 beats, and all 413 numbered notes and chords have the pitch written on the staff above them
 - Guitar Pro rhythm, including triplets, and the original tempo
 - fixing notes, flipping the neck, phone width
 
 Not checked yet:
 
-- a real Hotel California file
-- how it sounds: nobody has listened to the guitar sound, bends, slides or click and reported back
+- a real Guitar Pro file of Hotel California
+- a PDF from any other source
+- a `.jams` file that is not from GuitarSet
+- the ringing notes and the guessed hammer-ons of the `.jams` files, by ear
+- the real recordings by ear: how the slowed-down guitar sounds at 50 % and under, and through each Tone
+- the real folder window of **Connect the folder of recordings**, and the folder being remembered at the next visit (tested with a stand-in folder; from a double-clicked page only that the browser offers the window and keeps the sound)
+- how the new sound feels: the first one (a string made from noise) was called ugly and disturbing, so on 2026-12-17 it was replaced with recorded notes. Pitch, timing and brightness were measured; nobody has reported back after listening
 - touch dragging on a real phone
+- the zoomed strip with a real hand: it was tried with mouse drags in a test browser only (2026-12-18)
 
 ## Next steps
 
-1. Get a Guitar Pro file of Hotel California, load it, and pick the solo guitar and bars. The solo itself is not included here: only an original warm-up in B minor is.
-2. Listen, and adjust the sound if needed.
+1. Learn from the Hotel California PDF: load it and pick a part (A to E are Solo 1 to 5). The solo itself is not included here (`.gitignore` keeps PDFs out): only an original warm-up in B minor is.
+2. Listen, and adjust the tones if needed (`TONES` in `index.html`: drive, low cut, treble, room).
 3. Idea from the start, not built: listen through the microphone and wait for the right note. The claude.ai page cannot use the mic directly, so try it from a local copy served on localhost.
 
 ## Known limits
 
 - Text tabs carry no rhythm. Note lengths are estimated from the spacing, rounded to a quarter of a beat.
+- PDF import needs a PDF saved from a tab program. It knows the shapes of the symbols in the one PDF it was made with; another program may draw them differently. Scans can't be read. It assumes standard tuning, one voice and treble clef, and the tempo is not read.
+- In a PDF, a bend arrow is drawn across the whole note, so it doesn't say how fast to bend. The app uses its usual quick bend.
+- `.jams` files (GuitarSet: 360 short recordings, solos and chords, kept in `annotations/`) say which string and pitch was played and when, not how. The timing is the player's own, in beats of the file's tempo, never snapped to a grid. A pitch that settles on another fret inside one note is read as a hammer-on or pull-off when it is quick, as a bend or a slide when it is slow: a guess. Notes less than 45 ms apart are one strum. Checked on all 360 files: 62,474 of 62,476 notes land on their string at their time.
+- The real recordings (2026-12-18): the GuitarSet audio folders (`audio_hex-pickup_debleeded` = `<piece>_hex_cln.wav`, `audio_hex-pickup_original` = `<piece>_hex.wav`, 360 files each, six channels, one per string; in git since 2026-12-18, pushed in parts of under 2 GB) carry the sound of each `.jams` piece under the same name. The cleaned one is taken first. The six strings are added into one channel and kept in the browser's own storage (IndexedDB `solo-stepper`, about 2.6 MB per 30 s), so a loaded piece keeps its sound without the folder. A page opened by double-click cannot read a folder by itself: the user connects it once (`showDirectoryPicker`, the handle kept in IndexedDB; a plain folder chooser where the browser has none), or picks the `.wav` by hand.
+- Playing a recording slower: the loop is stretched as one piece of sound (`stretch`: overlapping windows, each laid where it best matches the one before), started on the same clock as the click. The 55 ms around each note start are copied as they are, so picks stay sharp and land on their note; the ringing between is stretched. Measured on three pieces at half speed: every pick within a few ms of where the original has it, pitch unchanged. With **Timing: even** each note is played at its own speed in its beat. Each step keeps `t`, its time in the recording; a solo loaded from `.jams` before 2026-12-18 has none and must be loaded again to get its sound.
 - Guitar Pro import reads the first voice only, uses one tempo for the whole song, and does not play out repeats.
 - Muted (x) notes are left out.
 - Suggested fingers are calculated, not taken from the file.
@@ -46,13 +58,17 @@ Everything is in `index.html`, with a comment heading above each part of the scr
 | --- | --- |
 | text tab | `parseText`, `scanLine` |
 | Guitar Pro | `fromScore`, `loadAlpha` |
+| recordings | `readWav` (any channel count to one), `stretch`, `slowed` and `recLoop` (the loop at the practice tempo), `recSlice` (one step), `keepRec` / `loadRec` / `dropRec` (browser storage), `scanDir` / `openLib` / `libSound` / `showLib` (the connected folder), `showReal` / `addRec` (the tick and the button on the page) |
+| JAMS | `fromJams` (strings, strums, lengths, ringing notes), `jamsNote` (cuts a note where its pitch settles on another fret), `jamsName` |
+| PDF | `pdfShapes` (what is drawn), `pdfGlyphs` (names each symbol by its shape, from `GLYPHS`), `pdfRows` (staff and tab), `readRow` (rhythm from the staff, frets from the tab), `fromPdf` |
 | fingers | `setFingers` picks the fingering with the least hand movement |
 | state | `S`, saved in localStorage under `solo-stepper-v1`; `upgrade` converts older saves |
-| sound | `pluck` makes the string, `sing` plays a note with its bend, slide or vibrato |
+| sound | `TONES` (warm lead, clean electric, nylon), `loadTone` fetches the recorded notes, `amp` is the drive, speaker and room, `sing` plays a note with its bend, slide or vibrato. Hammer-ons, pull-offs and slides carry on from the ringing note instead of picking again. `pluck` is the made-up string used without internet |
 | the loop | `tick` queues notes about 0.12 s ahead on the audio clock |
-| drawing | `drawNeck`, `drawOver` (range bar), `drawTab`, `mark` (what changes on every note) |
+| drawing | `drawNeck`, `drawOver` (the strip of notes, the whole-solo bar above it and the zoom line), `drawTab`, `mark` (what changes on every note) |
+| the strip's view | `viewOf` (pixels per note and first note shown, kept per solo in memory, not saved), `zoomBy`, `zoomLoop`, `panTo`, `follow` (brings the loop or the playing note back in view unless the user scrolled away: `roam`) |
 
-A solo is `{name, tuning, steps, a, b, i, bpm, tempo}`. `a` to `b` is the loop and `i` is the current note. Each step has a length in beats `d` and its notes `n`. In a note, `s` is the string (1 is the thin e), `f` the fret, `fg` the finger, `in` how it starts (`h`, `p`, `s`, `t`), and `bend` the bend in semitones.
+A solo is `{name, tuning, steps, a, b, i, bpm, tempo}`. `a` to `b` is the loop and `i` is the current note. Each step has a length in beats `d`, its notes `n`, and `l` when a rest cuts it short. A note has `ring` (beats) when it sounds on over the next steps. A solo from a `.jams` file has `rec`, the name of its piece, and each of its steps `t`, its time in the recording in seconds. In a note, `s` is the string (1 is the thin e), `f` the fret, `fg` the finger, `in` how it starts (`h`, `p`, `s`, `t`), and `bend` the bend in semitones.
 
 ## Online copy
 

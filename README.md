@@ -6,7 +6,9 @@ A page for learning guitar solos. Pick a group of notes and it loops them in tim
 
 Open `index.html` in a browser. There is nothing to install or build.
 
-It needs internet for two things: the fonts, and the Guitar Pro reader (alphaTab 1.3.1, loaded from jsDelivr the first time you open a Guitar Pro file). Text tabs work offline.
+It needs internet for four things: the fonts, the guitar sound, the Guitar Pro reader (alphaTab 1.3.1) and the PDF reader (pdf.js 4.10.38). The sound loads when the page opens, and each reader the first time you open such a file, all from jsDelivr. Text tabs work offline, with a simpler made-up string sound.
+
+The guitar notes are recordings from [tonejs-instruments](https://github.com/Makefully-Studios/tonejs-instruments) (MIT licence on the packages).
 
 If the browser blocks something when you open the file directly, serve the folder and go to http://localhost:8811:
 
@@ -18,8 +20,9 @@ After editing the page, do a hard refresh (`Ctrl+F5`), because the browser tends
 
 ## Use it
 
-1. **Load a tab**: a Guitar Pro file (`.gp`, `.gpx`, `.gp3` to `.gp5`) or a pasted six-line text tab. Pick the guitar, then the section or bars.
-2. **Choose the notes**: drag the ends of the range bar, drag across the tab, or use `−` / `+` and Previous / Next group.
+1. **Load a tab**: a Guitar Pro file (`.gp`, `.gpx`, `.gp3` to `.gp5`), a PDF that shows notes on a staff with the tab under them, a recording annotated string by string (`.jams`, as in the GuitarSet collection), or a pasted six-line text tab. For `.jams` files, **Connect the folder of recordings** once (the folder that holds `annotations` and the audio folders): pick a piece from the list and **Play loop** plays the real guitar of that recording, slowed to your tempo without changing its pitch. Untick **Real recording** to hear the app's own guitar instead. Pick the guitar, then the section or bars.
+2. **Choose the notes**: drag across the strip of notes to pick them, drag the ends of the blue range to change it, drag across the tab, or use `−` / `+` and Previous / Next group.
+   In a long solo the strip shows only a part: zoom with the Zoom buttons, the mouse wheel or the `+` and `-` keys, and scroll by dragging the thin bar above it (the whole solo) or with Shift and the wheel. Holding a drag at the edge of the strip scrolls it.
 3. **Play loop**, and set the tempo. Range and tempo can change while it plays.
 
 | Key | Does |
@@ -33,3 +36,7 @@ After editing the page, do a hard refresh (`Ctrl+F5`), because the browser tends
 Solos are saved in the browser only. They do not follow you to another computer, so load the tab again there.
 
 See [NOTES.md](NOTES.md) for where the work stands.
+
+## The recordings in this repository
+
+`annotations` (360 `.jams` files), `audio_hex-pickup_debleeded` and `audio_hex-pickup_original` (360 `.wav` files each, about 11 GB together) come from **GuitarSet**: Q. Xi, R. Bittner, J. Pauwels, X. Ye and J. P. Bello, "GuitarSet: A Dataset for Guitar Transcription", ISMIR 2018. They are shared under the Creative Commons Attribution 4.0 licence. They are not changed here.
