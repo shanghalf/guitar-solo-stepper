@@ -32,6 +32,8 @@ After editing the page, do a hard refresh (`Ctrl+F5`), because the browser tends
 5. **Bass** adds a bass line that follows the chord of each bar of the loop: long notes, steady eighths, root and fifth, or walking, with its own volume. **Key** shows the chords it will play, in order (for example "auto: Bm | F# | A | E …", or "auto: B minor" when the loop stays on one chord), and changes when you move the loop. For a GuitarSet piece the chords are the ones written in its .jams file (load the piece again if you saved it before this was added). For any other tab they are a guess from the notes of each bar. Choose a key in the list and the bass stays on it for the whole loop, for that solo, until you set it back to auto. The bass keeps to the bars like the drums, and swings when the drums play the shuffle.
 6. **A solo with its chords**: every GuitarSet piece was recorded twice, once as a solo and once as the chords under it. Pick either one from the list and the tick **Load its chords with it** (or **its solo**) brings the other half along. The page then shows two fretboards, the solo and the chords, and a switch **Play: Solo / Chords / Both**. On Solo or Both, the strip and the loop follow the solo and the chords fretboard follows along; on Chords, the strip and the loop follow the chords, on the same stretch of the piece. Both plays the two together, with the real recordings (the two laid over each other, slowed as one) or with the app's own guitar. The part that is not played is still shown.
 
+7. **Sound on: my keyboard (MIDI)** plays the guitar, the drums and the bass on a MIDI keyboard plugged in by USB (made for a Yamaha PSR-E473), with its own sounds: overdriven, clean or nylon guitar after the Tone, the keyboard's bass, and a drum kit after the beat (rock, room, brushes). Bends and slides go on its pitch wheel, vibrato on its modulation. The three volume sliders set the keyboard's volumes. The real recordings stay audio: when the keyboard is also the computer's sound card, they come out of the same speakers. It needs Chrome or Edge, the page opened from http://localhost (the line above), and the browser asks once to use MIDI devices. Only one program can use the keyboard at a time: close Key Player first.
+
 | Key | Does |
 | --- | --- |
 | `Space` | play or stop |
@@ -46,4 +48,8 @@ See [NOTES.md](NOTES.md) for where the work stands.
 
 ## The recordings in this repository
 
-`annotations` (360 `.jams` files), `audio_hex-pickup_debleeded` and `audio_hex-pickup_original` (360 `.wav` files each, about 11 GB together) come from **GuitarSet**: Q. Xi, R. Bittner, J. Pauwels, X. Ye and J. P. Bello, "GuitarSet: A Dataset for Guitar Transcription", ISMIR 2018. They are shared under the Creative Commons Attribution 4.0 licence. They are not changed here.
+`annotations` (360 `.jams` files), `audio_hex-pickup_debleeded` and `audio_hex-pickup_original` (360 `.wav` files each, about 11 GB together) come from **GuitarSet**: Q. Xi, R. Bittner, J. Pauwels, X. Ye and J. P. Bello, "GuitarSet: A Dataset for Guitar Transcription", ISMIR 2018. They are shared under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) licence; the original dataset is at [github.com/marl/GuitarSet](https://github.com/marl/GuitarSet). They are not changed here.
+
+## Licence
+
+The page itself (`index.html`, the notes and the README) is under the MIT licence: see [LICENSE](LICENSE). The GuitarSet files keep their own licence (above), and the sounds, readers and fonts loaded from the web keep theirs.

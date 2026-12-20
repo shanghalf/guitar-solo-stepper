@@ -25,7 +25,11 @@ Working, and checked in a browser:
 - bass on the chord of each bar (2026-12-18): over the whole warm-up it plays Bm F# A E G D Em F#, one chord a bar, with the minor third and seventh in the minor bars; the pause after the loop stays on the last chord; a key chosen by hand holds for the whole loop. On the 180 GuitarSet solos the chords read from the file are the written chord of the bar for 96.7% of 2633 bars (the rest are bars with hardly a note, which keep the chord before)
 - a solo with its chords (2026-12-18): the tick in the Load box (picked from the solo or from the chords, a folder connected afterwards, a twin missing from the folder, a range of bars), two fretboards, the switch in its three positions, the loop kept on the same stretch of the piece when switching, the pair kept after a reload, both recordings removed with the solo. With the app's own guitar every chord lands where the recording has it (within 2 ms, measured on Rock 1 in C# and on Jazz 2 in Bb); with the real recordings the two are laid over each other and slowed as one sound of the right length. Stop silences everything
 
+- the keyboard as the sound (2026-12-19): with a pretend MIDI keyboard in the browser, the guitar, drums and bass notes go out on channels 5, 4 and 10 (the chords of a solo-with-chords on 6), timed to the millisecond at 60 bpm, sent 0.12 to 0.19 s ahead with their exact time; Stop sends all notes off and puts the wheels back; switching back to this computer sends nothing more; a keyboard held by another program says so
+
 Not checked yet:
+
+- the keyboard as the sound on the real Yamaha: the voices (General MIDI numbers: guitars 29, 27, 24; bass 33; kits 0, 8, 16, 40), the drum notes (the brush stir is note 40, a guess), bends and slides with a wheel range of 12 set by RPN, vibrato by modulation, and whether the keyboard and the recording from the computer's sound card are heard together (the MIDI times follow the audio output time, `getOutputTimestamp`)
 
 - a real Guitar Pro file of Hotel California
 - a PDF from any other source
@@ -80,6 +84,7 @@ Everything is in `index.html`, with a comment heading above each part of the scr
 | drums | `KIT` (each hit: its file, its level, and 1 for a sound that goes on, the stir of the brush), `MADE` (how each hit is made without internet), `BEATS` (each beat as figures: how hard every part of the bar is hit), `loadKit`, `madeDrum` (the kit made here, without internet), `barBeat` (where the loop starts in its bar), `beat` (the hits of one step), `hit`, `drumsOff` |
 | bass | `BASS` (the nine files), `LINES` (each line as letters: which note of the chord on every eighth of the bar), `fit` (the key a set of notes fits best), `loopNotes` and `guessKey` (the key of the loop), `barChords` (the chord of each bar of the loop), `chordsOf` (those, or the one key chosen by hand), `chordsLabel` (the text in the Key list), `chordCode` (a chord name of a .jams file), `loadBass`, `bassNote` (one note at a time; made here without internet), `bassLine` (the notes of one step), `bassOff` |
 | the loop | `tick` queues notes about 0.12 s ahead on the audio clock |
+| my keyboard | `CH` (channels), `GM_TONE` / `GM_KIT` / `GM_DRUM` (the keyboard's sounds and drum notes), `midiReady` (asks the browser, finds and opens the keyboard), `msetup` (sounds, wheel range, volumes), `mq` / `mflush` (every message waits in `MQ` and is sent 0.15 s ahead with its time, so it can still be taken back), `mnote` (one voice: a string or the bass), `midiSing` / `midiHit` / `midiBass` (called first thing by `sing`, `hit` and `bassNote` when `kbd()`), `midiStop` |
 | solo with chords | `twinOf` / `findTwin` / `pairOn` (the tick of the Load box), `altView` (the other part over the same stretch of the piece, found by the time of its steps: `stepT`), `altLine` (its notes inside one step of the loop: shown, and played when both are heard), `singAlt` / `hushAlt` (its own ringing strings, `live2`), `setPart` (the switch), `showParts`, `neckInto` (one fretboard; `drawNeck` draws the first, `drawAlt` the second), `recSrc` (the recording to play: one part, or the two laid over each other), `recMiss` (recordings still to fetch) |
 | drawing | `drawNeck`, `drawOver` (the strip of notes, the whole-solo bar above it and the zoom line), `drawTab`, `mark` (what changes on every note) |
 | the strip's view | `viewOf` (pixels per note and first note shown, kept per solo in memory, not saved), `zoomBy`, `zoomLoop`, `panTo`, `follow` (brings the loop or the playing note back in view unless the user scrolled away: `roam`) |
@@ -88,6 +93,4 @@ A solo is `{name, tuning, steps, a, b, i, bpm, tempo}`. A solo loaded with its c
 
 ## Online copy
 
-The same page is on claude.ai, private to the owner: https://claude.ai/artifact/RWcjEGKLNgM6TVkvhs66hq
-
-Pushing to this repo does not update it. Ask Claude to update that page from `index.html`.
+A private copy of the page is also kept on claude.ai. Pushing to this repo does not update it: ask Claude to update that page from `index.html`.
