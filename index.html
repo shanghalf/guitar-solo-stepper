@@ -48,6 +48,9 @@ label{display:inline-flex;align-items:center;gap:8px}
 #necks{display:flex;flex-direction:column} #necks.swap #nk2{order:-1}
 .cap{margin:10px 0 4px;font:600 17px/1.2 var(--display)} .cap span{font:400 14px var(--body);margin-left:6px}
 #parts{margin:0 0 2px} #parts button{min-height:34px;min-width:76px}
+#fsBox{margin-top:12px} #fsBox summary{cursor:pointer;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap} #fsBox summary::before{content:'▸'} #fsBox[open] summary::before{content:'▾'}
+#fsBox .row{margin-top:10px} #fsDots{display:inline-flex;gap:5px} #fsDots i{width:11px;height:11px;border-radius:50%;border:2px solid var(--soft);opacity:.45} #fsDots.live i{opacity:1} #fsDots i.on{background:var(--now);border-color:var(--now)}
+.fsN{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);font:600 15px var(--display)} .fsN.on{background:var(--now);color:var(--now-ink);border-color:var(--now)}
 .view{justify-content:space-between;margin:10px 0 18px}
 .transport{display:grid;grid-template-columns:auto minmax(220px,1fr) auto;gap:14px 28px;align-items:center;margin-top:14px}
 #play{min-height:60px;min-width:170px;font-size:20px;font-weight:600;background:var(--now);border-color:var(--now);color:var(--now-ink)}
@@ -141,6 +144,11 @@ footer{padding:20px 0 32px}
       <label>Volume <input type="range" id="vol" min="0" max="1" step=".05"></label>
     </div>
     <p id="recNote" class="small soft" role="status" hidden></p><p id="midiSay" class="small soft" role="status" hidden></p><input id="wav2" type="file" accept=".wav" hidden>
+    <details id="fsBox"><summary>Footswitch <span id="fsDots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="fsSay" class="small soft" role="status"></span></summary>
+      <div class="row"><button type="button" id="fsBtn">Connect the footswitch</button><span class="small soft">For the Enya NEXG wireless footswitch, by Bluetooth, in Chrome or Edge. Switch it on, then connect: play with your feet, hands on the guitar.</span></div>
+      <div id="fsMap"></div>
+      <div class="row"><button type="button" id="fsReset">Back to the usual four</button><span class="small soft">A long press is half a second. Slower, faster and the note count keep going while the switch is held.</span></div>
+    </details>
   </section>
   <section class="now">
     <div id="live"><p id="what"></p><p id="how"></p></div>
@@ -555,7 +563,7 @@ const makeSolo=(name,p)=>{ const steps=JSON.parse(JSON.stringify(p.steps)); setF
 function upgrade(S){ for(const o of S.solos) if(o.a===undefined){
     o.steps.forEach((x,i)=>{if(!x.d){const g=o.steps[i+1]?.gap;x.d=Math.max(.25,Math.round(g||4)/4)} delete x.gap});
     const p=o.p||0; o.a=o.br?.[p]||0; o.b=(o.br?.[p+1]??o.steps.length)-1; o.i=o.a; o.tempo=60; o.bpm=null; delete o.br; delete o.p; delete o.reps; delete o.chords; }
-  S.rest??=1; S.click??=false; S.timing??='tab'; S.snd=S.snd!==false; if(!TONES[S.tone]) S.tone='lead'; S.vol??=.7; S.real??=true; if(!BEATS[S.beat]) S.beat='off'; S.dvol??=.6; if(!LINES[S.bass]) S.bass='off'; S.bvol??=.7; if(S.out!=='keys') S.out='pc'; delete S.mode; delete S.gap; return S; }
+  S.rest??=1; S.click??=false; S.timing??='tab'; S.snd=S.snd!==false; if(!TONES[S.tone]) S.tone='lead'; S.vol??=.7; S.real??=true; if(!BEATS[S.beat]) S.beat='off'; S.dvol??=.6; if(!LINES[S.bass]) S.bass='off'; S.bvol??=.7; if(S.out!=='keys') S.out='pc'; S.foot=FS_START.map((d,k)=>{ const x=Array.isArray(S.foot)&&S.foot[k]||[]; return [FS_DO[x[0]]?x[0]:d[0],FS_DO[x[1]]?x[1]:d[1]] }); delete S.mode; delete S.gap; return S; }
 
 /* ---------- state ---------- */
 const KEY='solo-stepper-v1';
@@ -1053,6 +1061,67 @@ async function addRec(){ const o=solo(); recSay('Looking for the recording…');
   const p=recMiss(o)[0]; showReal(o); if(!p){ recSay(''); return }
   recSay(`Choose its recording: ${p}_hex_cln.wav (folder audio_hex-pickup_debleeded) or ${p}_hex.wav (folder audio_hex-pickup_original).`); $('wav2').click(); }
 
+/* ---------- footswitch: the four switches of an Enya NEXG wireless pedal, over Bluetooth (Web Bluetooth) ---------- */
+/* The pedal was made for the NEXG 2 guitar, and reports its switches only once it believes the guitar is there.
+   When it connects it asks three things (messages 12 04, 12 03, 12 05, one a second, the same one again until it is answered); each is answered "20 xx 00" on ffeb.
+   Then every press and every release comes on ffee as message 22 01: which switches are down (one bit each, 0 = down, switch 1 first), its clock in ms (4 bytes), and one more byte whose meaning is not known (99, then 86, 85: its battery, perhaps).
+   A message: AA 55, its length (2 bytes), its number (2 bytes), what it carries, then a check byte (255 less the sum of everything after AA 55, modulo 256).
+   All of this was read on the real pedal on 2026-12-20; the format is the one of the Enya guitars (github.com/lounya/enya-panel). */
+const FS_SVC=0xffea, FS_IN='0000ffee-0000-1000-8000-00805f9b34fb', FS_OUT='0000ffeb-0000-1000-8000-00805f9b34fb', FS_HOLD=550, FS_AGAIN=260;
+/* what a switch can do: its name, the action, and 1 when it goes on while the switch is held */
+const FS_DO={none:['nothing'],play:['play or stop',()=>play()],top:['start the loop again',()=>{ stop(); play() }],
+  next:['next group',()=>moveGroup(solo().b+1)],prev:['previous group',()=>moveGroup(solo().a-size(solo()))],
+  stepF:['next note',()=>step(1)],stepB:['previous note',()=>step(-1)],
+  slower:['slower',()=>setTempo(solo().tempo-5),1],faster:['faster',()=>setTempo(solo().tempo+5),1],
+  more:['one note more',()=>$('more').click(),1],less:['one note fewer',()=>$('less').click(),1],
+  part:['solo, chords, both',()=>{ const o=solo(); if(o.alt) setPart({solo:'comp',comp:'both',both:'solo'}[o.part]||'solo') }]};
+const FS_START=[['play','top'],['prev','slower'],['next','faster'],['stepF','stepB']];       /* press, long press */
+const fs={dev:null,out:null,buf:[],mask:255,hold:[],held:[],busy:false,want:false,live:false,seen:false,tries:0,gen:0,q:Promise.resolve()};
+function fsSay(t,bad){ const e=$('fsSay'); e.textContent=t; e.className='small '+(bad?'bad':'soft'); }
+function fsShow(){ $('fsBtn').textContent=fs.live?'Disconnect the footswitch':fs.want?'Stop looking for the footswitch':fs.busy?'Connecting…':'Connect the footswitch'; $('fsBtn').disabled=fs.busy&&!fs.live&&!fs.want; $('fsDots').classList.toggle('live',fs.live);
+  for(let k=0;k<4;k++){ const on=fs.live&&!(fs.mask>>k&1); $('fsDots').children[k].classList.toggle('on',on); const n=$('fsMap').querySelector(`.fsN[data-k="${k}"]`); if(n) n.classList.toggle('on',on); } }
+function fsBuild(){ const opts=Object.entries(FS_DO).map(([id,a])=>`<option value="${id}">${a[0]}</option>`).join('');
+  $('fsMap').innerHTML=S.foot.map((_,k)=>`<div class="row"><span class="fsN" data-k="${k}">${k+1}</span><label>Press <select data-k="${k}" data-w="0">${opts}</select></label><label>Long press <select data-k="${k}" data-w="1">${opts}</select></label></div>`).join('');
+  for(const s of $('fsMap').querySelectorAll('select')) s.value=S.foot[s.dataset.k][s.dataset.w]; fsShow(); }
+function fsFrame(op,pay){ const f=[0xAA,0x55,0,2+pay.length,op>>8,op&255,...pay]; let s=0; for(let i=2;i<f.length;i++) s+=f[i]; f.push(255-s%256); return new Uint8Array(f); }
+/* what arrives is cut into messages: they may come in pieces, or several at once */
+function fsFeed(bytes){ const b=fs.buf; for(const x of bytes) b.push(x);
+  for(;;){ let i=0; while(i<b.length-1&&!(b[i]===0xAA&&b[i+1]===0x55)) i++; if(i) b.splice(0,i); if(b.length<4) return;
+    const len=b[2]<<8|b[3], total=len+5; if(len<2||len>64){ b.splice(0,2); continue } if(b.length<total) return;
+    const f=b.splice(0,total); let s=0; for(let k=2;k<total-1;k++) s+=f[k]; if(255-s%256===f[total-1]) fsGot(f[4]<<8|f[5],f.slice(6,total-1)); } }
+function fsGot(op,pay){
+  if(op>>8===0x12){ fsSend(fsFrame(0x2000|op&255,[0])); return }        /* one of its questions: the answer that lets it go on */
+  if(op===0x2201&&pay.length){ const was=fs.mask; fs.mask=pay[0];
+    for(let k=0;k<4;k++){ const d=!(fs.mask>>k&1), w=!(was>>k&1); if(d&&!w) fsDown(k); else if(!d&&w) fsUp(k); }
+    if(!fs.seen){ fs.seen=true; fsSay('Connected: the footswitch answers.') } fsShow(); } }
+function fsSend(f){ fs.q=fs.q.then(()=>{ const c=fs.out; return c&&(c.writeValueWithResponse||c.writeValue).call(c,f) }).catch(()=>{}); }
+function fsAct(id){ const a=FS_DO[id]; if(a&&a[1]&&!$('dlg').open) a[1](); }
+function fsDown(k){ const [tap,hold]=S.foot[k]; clearTimeout(fs.hold[k]); fs.held[k]=false;
+  if(!FS_DO[hold]||!FS_DO[hold][1]){ fs.held[k]=true; fsAct(tap); return }          /* nothing on a long press: no need to wait for the foot to come off */
+  const fire=()=>{ fs.held[k]=true; fsAct(hold); if(FS_DO[hold][2]) fs.hold[k]=setTimeout(fire,FS_AGAIN) }; fs.hold[k]=setTimeout(fire,FS_HOLD); }
+function fsUp(k){ clearTimeout(fs.hold[k]); if(!fs.held[k]) fsAct(S.foot[k][0]); fs.held[k]=false; }
+function fsOff(){ fs.gen++; fs.live=false; fs.seen=false; fs.out=null; fs.mask=255; for(let k=0;k<4;k++){ clearTimeout(fs.hold[k]); fs.held[k]=false } }
+/* ask: a click, so the browser may show its list of Bluetooth devices. Without it, only a pedal this page was already allowed is tried */
+async function fsConnect(ask){
+  if(!navigator.bluetooth){ if(ask) fsSay('This browser cannot reach a Bluetooth footswitch. Use Chrome or Edge on a computer with Bluetooth.',true); return }
+  if(fs.busy||fs.live) return; fs.busy=true; fsShow();
+  try{ let d=fs.dev;
+    if(!d&&navigator.bluetooth.getDevices) d=(await navigator.bluetooth.getDevices()).find(x=>/^enya/i.test(x.name||''));
+    if(!d&&ask) d=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'Enya'}],optionalServices:[FS_SVC]});
+    if(!d){ fs.want=false; return }
+    if(fs.dev!==d){ fs.dev=d; d.addEventListener('gattserverdisconnected',fsLost); }
+    fsSay(`Connecting to ${d.name||'the footswitch'}…`);
+    const g=await d.gatt.connect(), sv=await g.getPrimaryService(FS_SVC), inn=await sv.getCharacteristic(FS_IN); fs.out=await sv.getCharacteristic(FS_OUT);
+    fs.buf=[]; fs.mask=255; const me=++fs.gen; inn.addEventListener('characteristicvaluechanged',e=>{ if(me!==fs.gen) return; const v=e.target.value; fsFeed(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)) });
+    await inn.startNotifications(); fs.live=true; fs.want=true; fs.tries=0; if(!S.footOn){ S.footOn=true; save() } fsSay('Connected. Press a switch to try it.');
+  }catch(e){ fsOff();
+    if(!ask&&fs.want){ fsSay('The footswitch went away: looking for it…'); fsAgain() }                  /* still looking: its line stays */
+    else{ fs.want=false; fsSay(e.name==='NotFoundError'?'No footswitch was chosen. Switch the pedal on (hold its power switch until its lights come on), then connect again.':e.name==='SecurityError'?'The browser did not allow Bluetooth for this page.':'The footswitch did not answer. Switch it on, close any other program that uses it, then connect again.',true); } }
+  finally{ fs.busy=false; fsShow(); } }
+function fsLost(){ fsOff(); fsShow(); if(!fs.want) return; fsSay('The footswitch went away: looking for it…'); fsAgain(); }
+function fsAgain(){ if(!fs.want) return; if(++fs.tries>40){ fs.want=false; fsSay('The footswitch is gone. Connect it again when it is on.',true); return } setTimeout(()=>{ if(fs.want&&!fs.live) fsConnect(false) },3000); }
+function fsToggle(){ if(fs.live||fs.want){ fs.want=false; S.footOn=false; save(); try{ fs.dev&&fs.dev.gatt.disconnect() }catch(e){} fsOff(); fsSay(''); fsShow(); return } fsConnect(true); }
+
 /* ---------- the loop: notes are queued a little ahead on the audio clock ---------- */
 let timer=0, nextT=0, k=0, pos=0, vis=new Set();
 function tick(){
@@ -1331,6 +1400,9 @@ $('pq').oninput=$('pstyle').onchange=$('pkind').onchange=listPieces;
 $('pq').onkeydown=e=>{ if(e.key!=='Enter') return; e.preventDefault(); const b=$('plist').querySelector('button[data-f]'); if(b) pickPiece(b) };      /* Enter takes the first piece listed, and never loads the box as it is */
 $('pair').onchange=e=>{ S.pair=e.target.checked; save(); pairName(); count() };
 $('parts').onclick=e=>{ const b=e.target.closest('button[data-part]'); if(b) setPart(b.dataset.part) };
+$('fsBtn').onclick=fsToggle;
+$('fsMap').onchange=e=>{ const s=e.target; if(s.dataset.k===undefined) return; S.foot[s.dataset.k][s.dataset.w]=s.value; save() };
+$('fsReset').onclick=()=>{ S.foot=FS_START.map(x=>x.slice()); save(); fsBuild() };
 $('tone').onchange=e=>{S.tone=e.target.value;if(kbd())msetup();else loadTone();save()};
 $('out').onchange=async e=>{ S.out=e.target.value; save(); $('mportL').hidden=S.out!=='keys';
   if(S.out==='keys'){ if(await midiReady()) msetup(); } else { midiStop(); midiSay(''); } };
@@ -1393,7 +1465,7 @@ function start(d){
   let saved=d&&d.S; if(!saved) try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}
   S=upgrade(saved&&saved.solos?.length?saved:{solos:[makeSolo('Warm-up in B minor',parseText(WARM))],cur:'',snd:true,dot:'finger',lowTop:false,nutR:false});
   $('name').value=d?.name??'Hotel California solo'; if(d?.text){$('text').value=d.text;readText()} if(d?.open) $('dlg').showModal();
-  loadTone(); if(S.beat!=='off') loadKit(); if(S.bass!=='off') loadBass(); draw(); new ResizeObserver(()=>{ if(geo&&Math.abs($('neck').clientWidth-geo.W)>2) {drawNeck(solo());drawOver(solo());reveal(solo())} }).observe($('neck'));
+  loadTone(); if(S.beat!=='off') loadKit(); if(S.bass!=='off') loadBass(); draw(); fsBuild(); if(S.footOn&&navigator.bluetooth&&navigator.bluetooth.getDevices){ fs.want=true; fsConnect(false) } new ResizeObserver(()=>{ if(geo&&Math.abs($('neck').clientWidth-geo.W)>2) {drawNeck(solo());drawOver(solo());reveal(solo())} }).observe($('neck'));
 }
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({S,name:$('name').value,text:$('text').value,open:$('dlg').open}));
